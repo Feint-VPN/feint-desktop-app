@@ -51,14 +51,14 @@ jobs:
         run: |
           rustup override set 1.96.0
           cargo fmt --check
-          cargo clippy --locked --all-targets -- -D warnings
+          cargo clippy --release --locked --all-targets -- -D warnings
       - name: Windows installer and portable client
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           ./scripts/cores.ps1
           ./scripts/zapret.ps1
-          cargo test --locked -- --include-ignored --skip validate_web_preset --test-threads=1
+          cargo test --release --locked -- --include-ignored --skip validate_web_preset --test-threads=1
           if ($LASTEXITCODE) { throw 'Tests failed' }
           ./scripts/installer.ps1
           Compress-Archive -Path dist/Feint-Next/* -DestinationPath dist/Feint-Windows-x64.zip
@@ -67,7 +67,7 @@ jobs:
         shell: bash
         run: |
           python3 scripts/package.py
-          cargo test --locked -- --include-ignored --test-threads=1
+          cargo test --release --locked -- --include-ignored --test-threads=1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.name }}

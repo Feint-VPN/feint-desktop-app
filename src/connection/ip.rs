@@ -232,6 +232,9 @@ fn tunnel_lookup_only_dials_the_local_listener() {
     let start = std::time::Instant::now();
     loop {
         if let Ok((mut stream, _)) = listener.accept() {
+            // macOS can inherit O_NONBLOCK from the listener. Only accept
+            // should poll. Wait for the TLS header with the timeout below.
+            stream.set_nonblocking(false).unwrap();
             stream
                 .set_read_timeout(Some(Duration::from_secs(3)))
                 .unwrap();
