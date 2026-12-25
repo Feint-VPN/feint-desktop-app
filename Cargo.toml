@@ -1,0 +1,53 @@
+[package]
+name = "feint-desktop"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[build-dependencies]
+winresource = "0.1"
+
+[dependencies]
+sha2 = "0.10"
+zip = { version = "4", default-features = false, features = ["deflate"] }
+tokio = { version = "1", features = ["rt", "time", "net"] }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+qrcode = { version = "0.15", default-features = false, features = ["image"] }
+quircs = "0.10"
+image = { version = "0.25", default-features = false, features = ["png","jpeg","webp"] }
+rfd = { version = "0.17", default-features = false }
+png = "0.18"
+futures-channel = '0.3'
+uuid = { version = '1', features = ['v4'] }
+zgx = "=0.4.1"
+zgx-desktop = "=0.4.1"
+base64 = "0.22"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+url = "2"
+percent-encoding = "2"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "native-tls", "cookies","json","socks"] }
+[target.'cfg(unix)'.dependencies]
+arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
+chacha20poly1305 = "0.10"
+libc = "0.2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rfd = { version = "0.17", default-features = false, features = ["xdg-portal", "wayland"] }
+keyring = { version = "3.6", features = ["sync-secret-service", "crypto-rust"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3.6", features = ["apple-native"] }
+
+[target.'cfg(windows)'.dependencies]
+clipboard-win = '5.5'
+windows-sys = { version = "0.61", features = ["Win32_NetworkManagement_WindowsFilteringPlatform","Win32_NetworkManagement_IpHelper","Win32_NetworkManagement_Ndis","Win32_Networking_WinSock","Win32_System_Rpc","Win32_Graphics_Gdi","Win32_System_Diagnostics_ToolHelp","Win32_Networking_WinInet","Win32_System_Registry","Win32_System_DataExchange","Win32_System_LibraryLoader","Win32_Security_Cryptography","Win32_System_JobObjects","Win32_System_Threading","Win32_Security","Win32_Foundation","Win32_System_Console","Win32_UI_Input_KeyboardAndMouse","Win32_UI_WindowsAndMessaging","Win32_UI_Shell"] }
+
+[profile.dev]
+debug = 0
+
+[profile.release]
+opt-level = 2
+
+[dev-dependencies]
+zgx-gpu = { version = "=0.4.1", default-features = false }
