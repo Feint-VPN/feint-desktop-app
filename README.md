@@ -14,7 +14,22 @@ For portable builds, extract the entire archive before opening Feint.
 
 - **Windows x64** — Run the MSI or open `Feint.exe` from the ZIP. Preview builds are unsigned.
 - **macOS** — Choose `arm64` for Apple silicon or `x64` for Intel. Move `Feint.app` to Applications. Previews are not notarized.
-- **Linux x64** — Extract the archive and run `./Feint/Feint`. Unlock your desktop keyring first.
+
+### Linux x64
+
+Use an x86-64 desktop with D-Bus and an unlocked Secret Service keyring, such as GNOME Keyring.
+Download `Feint-Linux-x64.tar.gz` and `SHA256SUMS` from the same release.
+Open a terminal in the download folder and run as your regular user.
+
+```sh
+grep '  Feint-Linux-x64\.tar\.gz$' SHA256SUMS | sha256sum -c - &&
+  mkdir -p "$HOME/.local/opt" &&
+  tar -xzf Feint-Linux-x64.tar.gz -C "$HOME/.local/opt" &&
+  "$HOME/.local/opt/Feint/Feint"
+```
+
+Launch again with `~/.local/opt/Feint/Feint`. Keep the `runtime` folder next to the executable.
+To update, quit Feint and repeat the steps with the new files. Profiles are stored separately.
 
 ## 🚀 Connect
 
