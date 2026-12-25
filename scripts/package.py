@@ -85,14 +85,19 @@ def package(target, binary, runtime):
         app = root / ("Feint.app" if mac else "Feint")
         binaries = app / "Contents/MacOS" if mac else app
         docs = app / "Contents/Resources" if mac else app
-        engines = binaries / "runtime"
+        engines = app / "Contents/Helpers" if mac else binaries / "runtime"
+        licenses = docs / "Licenses" if mac else engines
+        binaries.mkdir(parents=True)
         engines.mkdir(parents=True)
-        for name in ("sing-box", "xray", "LICENSE.sing-box", "LICENSE.xray"):
+        licenses.mkdir(parents=True, exist_ok=True)
+        for name in ("sing-box", "xray"):
             shutil.copy2(runtime / name, engines)
+        for name in ("LICENSE.sing-box", "LICENSE.xray"):
+            shutil.copy2(runtime / name, licenses)
         for name in ("Comfortaa", "Bitcount", "AllertaStencil"):
-            shutil.copy2(ROOT / f"assets/{name}-OFL.txt", engines)
-        shutil.copy2(ROOT / "assets/flags/LICENSE", engines / "LICENSE.flag-icons")
-        shutil.copy2(ROOT / "assets/hugeicons/LICENSE.md", engines / "LICENSE.hugeicons.md")
+            shutil.copy2(ROOT / f"assets/{name}-OFL.txt", licenses)
+        shutil.copy2(ROOT / "assets/flags/LICENSE", licenses / "LICENSE.flag-icons")
+        shutil.copy2(ROOT / "assets/hugeicons/LICENSE.md", licenses / "LICENSE.hugeicons.md")
         (docs / "static").mkdir(parents=True)
         shutil.copy2(ROOT / "static/banner.png", docs / "static")
         shutil.copy2(ROOT / "README.md", docs)

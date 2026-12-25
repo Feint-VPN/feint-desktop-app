@@ -31,6 +31,13 @@ const TUN: &str = "Запустите Feint от имени администра
 
 pub fn core(name: &str) -> PathBuf {
     let exe = std::env::current_exe().unwrap_or_default();
+    #[cfg(target_os = "macos")]
+    if let Some(bin) = exe.parent()
+        && bin.ends_with("Contents/MacOS")
+        && let Some(contents) = bin.parent()
+    {
+        return contents.join("Helpers").join(name);
+    }
     let local = exe
         .parent()
         .unwrap_or(std::path::Path::new("."))
