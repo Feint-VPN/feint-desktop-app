@@ -46,7 +46,7 @@ impl Desk {
                 self.diagnostics.reset();
                 self.blocked.set(true);
                 self.stats.set(empty());
-                self.log("Kill Switch: туннель потерян, трафик заблокирован");
+                self.log("guard.lost");
                 self.sheet.set(None);
                 self.goto(crate::app::Scene::Overview);
                 self.window.set_visible(true);
@@ -63,7 +63,7 @@ impl Desk {
                     format!("{:02}:{:02}:{:02}", t / 3600, t / 60 % 60, t % 60),
                 ]);
             } else {
-                self.log("Ядро остановилось");
+                self.log("core.stopped");
                 self.reset_connection();
                 if self.proxy_active.get() {
                     // The proxy setting needs attention even if we were in the tray.
@@ -73,9 +73,9 @@ impl Desk {
                 let local = self.settings.borrow().mode == crate::settings::Mode::Zapret;
                 self.note.set(
                     if local {
-                        "Zapret остановлен."
+                        "zapret.stopped"
                     } else {
-                        "Ядро остановилось. Подключитесь снова."
+                        "core.reconnect"
                     }
                     .into(),
                 );

@@ -9,7 +9,7 @@ pub fn view(_: &App) -> View {
         let label = if engine::core(exe).is_file() {
             version
         } else {
-            "Нет файла"
+            "components.missing"
         };
         list = list.child(
             tile().p(14.).child(
@@ -24,5 +24,5 @@ pub fn view(_: &App) -> View {
         );
     }
     list.child(space())
-        .child(caption("Ядра обновляются вместе с Feint.", 13., DIM).text_wrap(true))
+        .child(caption("components.update_hint", 13., DIM).text_wrap(true))
 }

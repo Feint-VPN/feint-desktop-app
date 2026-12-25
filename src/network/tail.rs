@@ -40,8 +40,7 @@ pub fn check(a: &App) {
         if a.sheet.get().is_none() {
             a.open(Sheet::Tail);
         } else {
-            a.note
-                .set("Для входа откройте Tailscale в настройках подключения.".into());
+            a.note.set("tailscale.open".into());
         }
     }
 }
@@ -84,11 +83,12 @@ pub fn form(d: &App, cx: &mut Context) -> (View, View) {
     let enabled = config.browser_tail || !config.tail_key.is_empty();
     let key = cx.state(String::new());
     let ui = d.clone();
-    let mut panel = column().w_full().px(18.).gap(11.).child(intro(
-        "net",
-        "Tailscale",
-        "Открывайте устройства своей сети по адресу 100.x.x.x через Feint.",
-    ));
+    let mut panel =
+        column()
+            .w_full()
+            .px(18.)
+            .gap(11.)
+            .child(intro("net", "Tailscale", "tailscale.hint"));
     if enabled {
         let watch = d.clone();
         let owner = d.clone();
@@ -96,15 +96,15 @@ pub fn form(d: &App, cx: &mut Context) -> (View, View) {
             move || watch.tail_login.get().is_some(),
             move |pending, _| {
                 if !pending {
-                    return copy("При первом подключении Feint предложит вход. Удалить устройство можно в консоли Tailscale.");
+                    return copy("tailscale.prompt");
                 }
                 let a = owner.clone();
-                action("Войти в браузере", "external", true).on_click(move || {
+                action("tailscale.browser", "external", true).on_click(move || {
                     if a.tail_login.get().is_some_and(|url| open(&url)) {
                         a.tail_login.set(None);
                         a.sheet.set(None);
                     } else {
-                        a.note.set("Не удалось открыть браузер.".into());
+                        a.note.set("tailscale.browser_failed".into());
                     }
                 })
             },
@@ -121,25 +121,34 @@ pub fn form(d: &App, cx: &mut Context) -> (View, View) {
                 let text = data.clone();
                 let row = column().gap(8.);
                 if show_key {
-                    row.child(secret_field(&owner, None, "Ключ устройства (необязательно)", data.clone(), None))
-                        .child(action("Войти в браузере", "external", false).on_click(move || {
+                    row.child(secret_field(
+                        &owner,
+                        None,
+                        "tailscale.key",
+                        data.clone(),
+                        None,
+                    ))
+                    .child(
+                        action("tailscale.browser", "external", false).on_click(move || {
                             text.set(String::new());
                             next.set(false);
-                        }))
+                        }),
+                    )
                 } else {
-                    row.child(copy("Включите Tailscale, подключитесь к VPN или Proxy и подтвердите вход в браузере."))
-                        .child(action("Использовать ключ устройства", "password", false).on_click(move || {
+                    row.child(copy("tailscale.instructions")).child(
+                        action("tailscale.use_key", "password", false).on_click(move || {
                             next.set(true);
-                        }))
+                        }),
+                    )
                 }
             },
         ));
     }
     let submit = action(
         if enabled {
-            "Выключить Tailscale"
+            "tailscale.disable"
         } else {
-            "Включить Tailscale"
+            "tailscale.enable"
         },
         "net",
         !enabled,
@@ -147,8 +156,7 @@ pub fn form(d: &App, cx: &mut Context) -> (View, View) {
     .on_click(move || {
         let value = key.get().trim().to_owned();
         if !value.is_empty() && !value.starts_with("tskey-auth-") {
-            ui.note
-                .set("Нужен ключ устройства tskey-auth или пустое поле.".into());
+            ui.note.set("tailscale.invalid_key".into());
             return;
         }
         if ui.save(|s| {
@@ -162,8 +170,7 @@ pub fn form(d: &App, cx: &mut Context) -> (View, View) {
         }) && !enabled
             && !ui.online.get()
         {
-            ui.note
-                .set("Подключитесь к VPN или Proxy для запуска Tailscale.".into());
+            ui.note.set("tailscale.connect".into());
         }
     });
     (panel, submit)

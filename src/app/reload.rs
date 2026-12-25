@@ -40,13 +40,13 @@ impl Desk {
     pub(super) fn can_reload(&self, next: &Settings) -> Result<()> {
         let cfg = self.settings.borrow();
         if self.blocked.get() || (cfg.mode == Mode::Vpn && cfg.kill_switch) {
-            return Err("Сначала отключите VPN с Kill Switch.");
+            return Err("reload.guard");
         }
         if !cfg.experimental.restart {
-            return Err("Включите автоперезапуск в экспериментальных настройках.");
+            return Err("reload.enable");
         }
         if next.mode != Mode::Zapret && next.profile.current().is_none() {
-            return Err("Сначала выберите сервер.");
+            return Err("servers.select_first");
         }
         Ok(())
     }
@@ -54,7 +54,7 @@ impl Desk {
         let settings = self.settings.borrow().session();
         let Reply::Started(ip, speed) = self.request(Command::Start(Box::new(settings))).await?
         else {
-            return Err("Не удалось запустить ядро.");
+            return Err("core.failed");
         };
         if let Err(e) = self.activate_proxy() {
             let _ = self.request(Command::Stop).await;
@@ -70,7 +70,7 @@ impl Desk {
         app.epoch.set(epoch);
         app.busy.set(Some(Activity::Connect));
         app.diagnostics.cancel();
-        app.log("Перезапуск ядра");
+        app.log("reload.running");
         app.tasks.clone().spawn(async move {
             app.restore_proxy();
             if app.proxy_active.get()
@@ -78,8 +78,7 @@ impl Desk {
             {
                 app.rollback(previous);
                 app.busy.set(None);
-                app.note
-                    .set("Не удалось остановить ядро. Проверьте настройки Proxy.".into());
+                app.note.set("reload.stop_failed".into());
                 app.monitor(epoch).await;
                 return;
             }
@@ -90,20 +89,19 @@ impl Desk {
                 if let Err(retry) = app.start_saved().await {
                     app.busy.set(None);
                     app.log(retry);
-                    app.note
-                        .set("Не удалось восстановить соединение. Проверьте журнал.".into());
+                    app.note.set("reload.failed".into());
                     return;
                 }
                 app.note.set(
                     if saved {
-                        "Изменения отменены. Подключение восстановлено."
+                        "reload.restored"
                     } else {
-                        "Соединение восстановлено. Не удалось сохранить откат."
+                        "reload.rollback_failed"
                     }
                     .into(),
                 );
             } else {
-                app.log("Подключение обновлено");
+                app.log("reload.updated");
             }
             app.busy.set(None);
             app.monitor(epoch).await;
@@ -121,6 +119,7 @@ impl Desk {
             self.only.set(previous.rules.only);
             self.lan.set(previous.bypass_lan);
         }
+        crate::i18n::select(previous.locale);
         self.settings.replace(previous);
         self.reset_list();
         self.revision.update(|v| *v += 1);
@@ -132,7 +131,7 @@ fn reconnect_only_for_effective_changes() {
     let a = Settings::default();
     let mut b = a.clone();
     b.desktop.resume = !a.desktop.resume;
-    b.english = !a.english;
+    b.locale = crate::i18n::Locale::from_code("ru");
     b.experimental.restart = true;
     assert!(!changed(&a, &b));
     b.bypass_lan = !a.bypass_lan;

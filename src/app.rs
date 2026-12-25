@@ -56,12 +56,12 @@ pub enum Activity {
 impl Activity {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Connect => "Подключение",
-            Self::Disconnect => "Отключение",
-            Self::Refresh => "Обновление подписки",
-            Self::Account => "Аккаунт Feint",
-            Self::Login => "Вход в Feint",
-            Self::Import => "Импорт профиля",
+            Self::Connect => "connection.title",
+            Self::Disconnect => "connection.disconnecting",
+            Self::Refresh => "subscription.updating",
+            Self::Account => "account.title",
+            Self::Login => "account.sign_in",
+            Self::Import => "profiles.import",
         }
     }
 }
@@ -174,9 +174,9 @@ impl Desk {
             worker,
             epoch: Cell::new(0),
         });
-        crate::i18n::select(app.settings.borrow().english);
+        crate::i18n::select(app.settings.borrow().locale);
         crate::network::speed::watch(&app);
-        app.log("Feint запущен");
+        app.log("app.started");
         app
     }
     pub fn goto(&self, s: Scene) {
@@ -213,8 +213,7 @@ impl Desk {
     }
     fn persist(self: &App, update: impl FnOnce(&mut Settings), background: bool) -> bool {
         if !self.storage_ok {
-            self.note
-                .set("Ошибка чтения профиля. Изменения заблокированы.".into());
+            self.note.set("profiles.read_failed".into());
             return false;
         }
         let mut next = self.settings.borrow().clone();
@@ -238,7 +237,7 @@ impl Desk {
         if !background && !editing {
             self.cancel_load();
         }
-        crate::i18n::select(next.english);
+        crate::i18n::select(next.locale);
         self.diagnostics.ping.set(None);
         let previous = self.settings.replace(next);
         if self.settings.borrow().experimental.api != previous.experimental.api {

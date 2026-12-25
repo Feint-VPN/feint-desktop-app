@@ -39,7 +39,7 @@ impl Notice {
             previous.abort();
         }
         if !message.is_empty() {
-            let duration = lifetime(&message);
+            let duration = lifetime(&crate::i18n::t(&message));
             let (handle, registration) = AbortHandle::new_pair();
             self.timer.set(Some(handle));
             let text = self.text.clone();
@@ -106,7 +106,7 @@ pub(super) fn bubbles(a: &App, in_sheet: bool) -> View {
 
 #[test]
 fn reading_time_is_bounded_and_counts_characters() {
-    assert_eq!(lifetime("Ссылка скопирована."), Duration::from_millis(3800));
+    assert_eq!(lifetime("Link copied."), Duration::from_millis(3800));
     assert_eq!(lifetime(&"я".repeat(60)), Duration::from_millis(5100));
     assert_eq!(lifetime(&"я".repeat(200)), Duration::from_secs(9));
 }

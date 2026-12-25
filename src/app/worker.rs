@@ -30,11 +30,11 @@ fn execute(c: Command, session: &mut Option<Running>) -> Result<Reply> {
     match c {
         Command::Start(s) => {
             if session.is_some() {
-                return Err("Сначала отключите текущий режим.");
+                return Err("connection.stop_first");
             }
             let (active, port, speed) = match s.mode {
                 #[cfg(unix)]
-                Mode::Zapret => return Err("Настройки требуют Windows."),
+                Mode::Zapret => return Err("settings.windows_only"),
                 #[cfg(windows)]
                 Mode::Zapret => (
                     Running::Local(zapret::Session::start(s.zapret)?),
@@ -74,7 +74,7 @@ fn execute(c: Command, session: &mut Option<Running>) -> Result<Reply> {
                 }
             }
             *session = None;
-            Err("Связь прервалась. Проверьте профиль и подключитесь снова.")
+            Err("connection.lost")
         }
     }
 }
@@ -101,7 +101,7 @@ impl Desk {
         let (tx, rx) = oneshot::channel();
         self.worker
             .try_send((c, tx))
-            .map_err(|_| "Сетевой модуль недоступен.")?;
-        rx.await.map_err(|_| "Сетевой модуль остановлен.")?
+            .map_err(|_| "service.unavailable")?;
+        rx.await.map_err(|_| "service.stopped")?
     }
 }

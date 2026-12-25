@@ -156,9 +156,7 @@ pub fn acquire() -> std::io::Result<Option<File>> {
     unsafe {
         MessageBoxW(
             std::ptr::null_mut(),
-            windows_sys::w!(
-                "Feint уже запущен. Завершите текущее действие и откройте ссылку снова."
-            ),
+            windows_sys::w!("app.link_busy"),
             windows_sys::w!("Feint"),
             MB_OK | MB_ICONINFORMATION,
         );

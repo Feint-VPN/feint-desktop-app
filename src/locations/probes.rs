@@ -16,12 +16,11 @@ impl Desk {
     pub fn measure(self: &App) {
         if self.tests.get().is_some() {
             self.cancel_tests();
-            self.log("Проверка отменена");
+            self.log("test.cancelled");
             return;
         }
         if self.online.get() {
-            self.note
-                .set("Проверка всех серверов доступна без подключения.".into());
+            self.note.set("test.disconnect_first".into());
             return;
         }
         if !self.editable() {
@@ -33,7 +32,7 @@ impl Desk {
         }
         self.latency.set(Vec::new());
         self.note.set(String::new());
-        self.log("Проверка серверов");
+        self.log("test.running");
         self.tests.set(Some((0, total)));
         let id = self.test_id.get();
         let cursor = Rc::new(Cell::new(0));
@@ -67,7 +66,7 @@ impl Desk {
                     if finished >= total {
                         a.probes.take();
                         a.tests.set(None);
-                        a.log("Проверка завершена");
+                        a.log("test.complete");
                         break;
                     }
                     a.tests.set(Some((finished, total)));

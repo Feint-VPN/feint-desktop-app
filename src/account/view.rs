@@ -44,11 +44,11 @@ pub fn footer(a: &App) -> View {
                     .size(38., 38.)
                     .veil()
                     .rounded(19.)
-                    .label(crate::i18n::t("Аккаунт Feint"))
+                    .label(crate::i18n::t("account.title"))
                     .child(portrait(member, 34.))
                     .on_click(move || desk.goto(Scene::Member))
             } else {
-                tool("Аккаунт Feint", "user").on_click(move || desk.open(Sheet::Account))
+                tool("account.title", "user").on_click(move || desk.open(Sheet::Account))
             }
         },
     )
@@ -56,12 +56,12 @@ pub fn footer(a: &App) -> View {
 
 fn status(m: &Member) -> &'static str {
     match m.me.status.reason.as_str() {
-        "active" => "Доступ активен",
-        "frozen" => "Доступ на паузе",
-        "blocked" => "Доступ заблокирован",
-        "empty_balance" => "Недостаточно средств",
-        "no_subscription" => "Нет подписки",
-        _ => "Аккаунт Feint",
+        "active" => "account.active",
+        "frozen" => "account.paused",
+        "blocked" => "account.blocked",
+        "empty_balance" => "account.insufficient",
+        "no_subscription" => "account.no_plan",
+        _ => "account.title",
     }
 }
 
@@ -102,7 +102,7 @@ pub fn view(a: &App) -> View {
                             hit()
                                 .size(66., 66.)
                                 .rounded(33.)
-                                .label(crate::i18n::t("Аватар"))
+                                .label(crate::i18n::t("avatar.title"))
                                 .child(portrait(m, 66.))
                                 .on_click(move || edit.open(Sheet::Picture)),
                         )
@@ -119,7 +119,7 @@ pub fn view(a: &App) -> View {
                                 .child(caption(status(m), 13., DIM).truncate()),
                         )
                         .child(
-                            tool("Обновить", "sync")
+                            tool("update.install", "sync")
                                 .on_click(move || reload.account_change(Change::Read)),
                         ),
                 )
@@ -129,17 +129,17 @@ pub fn view(a: &App) -> View {
                             .items_center()
                             .gap(4.)
                             .child(metric(
-                                "Баланс",
+                                "account.balance",
                                 m.balance.clone().unwrap_or_else(|| "—".into()),
                             ))
                             .child(metric(
-                                "Трафик",
+                                "account.traffic",
                                 m.traffic
                                     .map(crate::connection::bytes)
                                     .unwrap_or_else(|| "—".into()),
                             ))
                             .child(metric(
-                                "Подписки",
+                                "account.subscriptions",
                                 m.urls
                                     .as_ref()
                                     .map(|u| u.len().to_string())
@@ -148,16 +148,16 @@ pub fn view(a: &App) -> View {
                     ),
                 );
             for (page_id, icon_name, label) in [
-                (Sheet::Identity, "user", "Личные данные"),
-                (Sheet::Picture, "pencil", "Аватар"),
-                (Sheet::Password, "password", "Сменить пароль"),
+                (Sheet::Identity, "user", "account.details"),
+                (Sheet::Picture, "pencil", "avatar.title"),
+                (Sheet::Password, "password", "account.change_password"),
                 (
                     Sheet::Pause,
                     "shield",
                     if m.me.frozen {
-                        "Возобновить доступ"
+                        "account.resume"
                     } else {
-                        "Приостановить доступ"
+                        "account.pause"
                     },
                 ),
             ] {
@@ -183,19 +183,17 @@ pub fn view(a: &App) -> View {
             let pending = ui.loading.clone();
             page.child(space())
                 .child(
-                    action("Обновить подписки", "sync", true)
+                    action("account.sync", "sync", true)
                         .h(44.)
                         .disabled_when(move || pending.get().is_some())
                         .on_click(move || sync.account_change(Change::Sync)),
                 )
                 .child(
-                    action("Выйти из аккаунта", "", false)
+                    action("account.sign_out", "", false)
                         .h(42.)
                         .on_click(move || {
                             logout.logout();
-                            logout.note.set(
-                                "После выхода загруженные профили останутся на устройстве.".into(),
-                            );
+                            logout.note.set("account.logout_hint".into());
                         }),
                 )
         },
@@ -212,13 +210,13 @@ fn patch(before: [&str; 3], after: [String; 3]) -> crate::profiles::feed::Result
         let new = new.trim();
         if old != new {
             if new.is_empty() {
-                return Err("Заполненные контакты нельзя очистить.");
+                return Err("account.contacts_required");
             }
             fields.insert(field.to_string(), Value::String(new.to_owned()));
         }
     }
     if fields.is_empty() {
-        return Err("Нет изменений.");
+        return Err("account.unchanged");
     }
     Ok(Change::Identity(Value::Object(fields)))
 }
@@ -239,18 +237,16 @@ pub fn form(a: &App, kind: Sheet, cx: &mut Context) -> (View, View) {
                 m.me.phone.clone().unwrap_or_default(),
             ];
             let values = old.clone().map(|v| cx.state(v));
-            let mut fields = panel.child(intro(
-                "user",
-                "Личные данные",
-                "Ник, почта и телефон в аккаунте Feint.",
-            ));
-            for (name, value) in ["Ник", "Почта", "Телефон"].into_iter().zip(values.clone())
+            let mut fields = panel.child(intro("user", "account.details", "account.details_hint"));
+            for (name, value) in ["account.nickname", "account.email", "account.phone"]
+                .into_iter()
+                .zip(values.clone())
             {
                 fields = fields.child(input(name, name, value, false));
             }
             (
                 fields,
-                submit("Сохранить").on_click(move || {
+                submit("common.save").on_click(move || {
                     match patch(
                         old.each_ref().map(String::as_str),
                         values.each_ref().map(|v| v.get()),
@@ -268,21 +264,19 @@ pub fn form(a: &App, kind: Sheet, cx: &mut Context) -> (View, View) {
             let mut fields = panel
                 .items_center()
                 .child(portrait(m, 76.))
-                .child(title("Аватар", 20.))
-                .child(crate::ui::sheet::copy(
-                    "Вставьте прямую ссылку на изображение с i.pinimg.com.",
-                ))
+                .child(title("avatar.title", 20.))
+                .child(crate::ui::sheet::copy("avatar.hint"))
                 .child(
                     row()
                         .w_full()
                         .gap(6.)
                         .items_center()
                         .child(
-                            input("Аватар", "https://i.pinimg.com/…", url.clone(), false)
+                            input("avatar.title", "https://i.pinimg.com/…", url.clone(), false)
                                 .grow()
                                 .w(0.),
                         )
-                        .child(tool("Вставить", "paste").on_click(move || {
+                        .child(tool("common.insert", "paste").on_click(move || {
                             if let Ok(text) = crate::desktop::clipboard::get_clipboard_string()
                                 && text.len() <= 1024
                             {
@@ -291,7 +285,7 @@ pub fn form(a: &App, kind: Sheet, cx: &mut Context) -> (View, View) {
                         })),
                 );
             if m.avatar_url.is_some() {
-                fields = fields.child(action("Убрать аватар", "trash", false).w_full().on_click(
+                fields = fields.child(action("avatar.remove", "trash", false).w_full().on_click(
                     move || {
                         clear.set(String::new());
                     },
@@ -300,11 +294,11 @@ pub fn form(a: &App, kind: Sheet, cx: &mut Context) -> (View, View) {
             let old = m.avatar_url.clone();
             (
                 fields,
-                submit("Сохранить").on_click(move || {
+                submit("common.save").on_click(move || {
                     let link = url.get().trim().to_owned();
                     let next = (!link.is_empty()).then_some(link);
                     if old == next {
-                        ui.note.set("Нет изменений.".into());
+                        ui.note.set("account.unchanged".into());
                         return;
                     }
                     ui.account_change(Change::Picture(next));
@@ -318,28 +312,28 @@ pub fn form(a: &App, kind: Sheet, cx: &mut Context) -> (View, View) {
             let fields = panel
                 .child(intro(
                     "password",
-                    "Сменить пароль",
-                    "От 8 до 256 символов. На других устройствах понадобится войти снова.",
+                    "account.change_password",
+                    "password.hint",
                 ))
-                .child(secret_field(a, None, "Текущий пароль", old.clone(), None))
-                .child(secret_field(a, None, "Новый пароль", new.clone(), None))
+                .child(secret_field(a, None, "password.current", old.clone(), None))
+                .child(secret_field(a, None, "password.new", new.clone(), None))
                 .child(secret_field(
                     a,
                     None,
-                    "Повторите пароль",
+                    "password.confirm",
                     confirm.clone(),
                     None,
                 ));
             (
                 fields,
-                submit("Сменить пароль").on_click(move || {
+                submit("account.change_password").on_click(move || {
                     let (current, password) = (old.get(), new.get());
                     if !(8..=256).contains(&password.chars().count()) || current.is_empty() {
-                        ui.note.set("Проверьте длину пароля.".into());
+                        ui.note.set("password.length_error".into());
                         return;
                     }
                     if password != confirm.get() {
-                        ui.note.set("Пароли не совпадают.".into());
+                        ui.note.set("password.mismatch".into());
                         return;
                     }
                     old.set(String::new());
@@ -352,15 +346,9 @@ pub fn form(a: &App, kind: Sheet, cx: &mut Context) -> (View, View) {
         Sheet::Pause => {
             let pause = !m.me.frozen;
             let (label, hint) = if pause {
-                (
-                    "Приостановить доступ",
-                    "Это повлияет на все устройства аккаунта Feint.",
-                )
+                ("account.pause", "account.pause_hint")
             } else {
-                (
-                    "Возобновить доступ",
-                    "Доступ и списания возобновятся по условиям подписки.",
-                )
+                ("account.resume", "account.resume_hint")
             };
             (
                 panel.child(intro("shield", label, hint)),

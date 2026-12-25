@@ -19,11 +19,13 @@ impl Profile {
             return self.title.clone();
         }
         if let Some(url) = self.urls.first().and_then(|s| Url::parse(s).ok()) {
-            return url.host_str().unwrap_or("Подписка").to_string();
+            return url
+                .host_str()
+                .map_or_else(|| crate::i18n::t("subscription.title"), str::to_owned);
         }
         self.routes
             .first()
-            .map_or_else(|| "Локальный профиль".into(), |r| r.name().to_owned())
+            .map_or_else(|| crate::i18n::t("profiles.local"), |r| r.name().to_owned())
     }
     pub fn automatic(&self) -> bool {
         !self.urls.is_empty() && self.auto.unwrap_or(self.interval.is_some())
@@ -138,7 +140,7 @@ impl Settings {
             }
         }
         if total > LIMIT || rows > MAX_STORED {
-            return Err("Лимит библиотеки — 24 профиля и 4 096 серверов.");
+            return Err("profiles.limit");
         }
         Ok(())
     }

@@ -78,11 +78,11 @@ pub(crate) fn view(a: &App, cx: &mut Context) -> View {
         .active(|s| s)
         .rounded(100.)
         .focus(|s| s)
-        .label(if local {
-            "Включить или выключить Zapret"
+        .label(crate::i18n::t(if local {
+            "connection.toggle_zapret"
         } else {
-            "Подключить или отключить VPN"
-        })
+            "connection.toggle_vpn"
+        }))
         .child(face)
         .on_mount(move |node| {
             let Some(bounds) = node.observe_bounds() else {
@@ -170,7 +170,7 @@ pub(crate) fn view(a: &App, cx: &mut Context) -> View {
                 ),
         );
     let (name, sub) = if local {
-        ("Настройки Zapret", cfg.zapret.summary())
+        ("zapret.settings", cfg.zapret.summary())
     } else {
         match route {
             Some(r) => (
@@ -181,7 +181,7 @@ pub(crate) fn view(a: &App, cx: &mut Context) -> View {
                     if r.xray() { "Xray" } else { "sing-box" }
                 ),
             ),
-            None => ("Сервер не выбран", "Добавить подписку".to_owned()),
+            None => ("servers.none_selected", "subscription.add".to_owned()),
         }
     };
     server = server.child(
@@ -232,7 +232,7 @@ pub(crate) fn view(a: &App, cx: &mut Context) -> View {
         move || (watch.online.get(), watch.blocked.get()),
         move |(active, blocked), _| {
             if blocked {
-                return caption("VPN прерван · сеть закрыта", 12., INK);
+                return caption("guard.vpn_lost", 12., INK);
             }
             if !active || local {
                 return div().h(0.);
@@ -271,7 +271,7 @@ pub(crate) fn view(a: &App, cx: &mut Context) -> View {
                 .child(ip::control(a, cx))
                 .child(summary),
         )
-        .child(tool("Настройки", "settings").on_click(move || settings.goto(Scene::Network)));
+        .child(tool("settings.title", "settings").on_click(move || settings.goto(Scene::Network)));
     column()
         .grow()
         .h(0.)
@@ -302,22 +302,22 @@ fn status(a: &App, mode: Mode) -> View {
             let pending = matches!(busy, Some(Activity::Connect | Activity::Disconnect));
             let label = if let Some(task @ (Activity::Connect | Activity::Disconnect)) = busy {
                 if task == Activity::Connect {
-                    "Подключение…"
+                    "connection.connecting"
                 } else {
                     task.label()
                 }
             } else if blocked {
-                "Разблокировать"
+                "guard.unblock"
             } else if live {
                 match mode {
-                    Mode::Vpn => "Подключено",
-                    Mode::Proxy => "Прокси включён",
-                    Mode::Zapret => "Zapret включён",
+                    Mode::Vpn => "connection.connected",
+                    Mode::Proxy => "connection.proxy_on",
+                    Mode::Zapret => "connection.zapret_on",
                 }
             } else if local {
-                "Включить"
+                "connection.enable"
             } else {
-                "Подключиться"
+                "connection.start"
             };
             let reveal = spring(cx, 0., 12., || 1.);
             let mut state = column()

@@ -73,16 +73,20 @@ pub(crate) fn view(a: &App) -> View {
             tile()
                 .p(9.)
                 .gap(4.)
-                .child(options(only.clone(), "Исключить", "Только список"))
+                .child(options(
+                    only.clone(),
+                    "routing.exclude",
+                    "routing.only_listed",
+                ))
                 .child(morph(
                     move || selected.get(),
                     |active, _| {
                         caption(
                             {
                                 if active {
-                                    "Только указанные адреса и приложения будут использовать VPN."
+                                    "routing.only_hint"
                                 } else {
-                                    "Указанные адреса и приложения будут подключаться напрямую."
+                                    "routing.exclude_hint"
                                 }
                             },
                             14.,
@@ -93,9 +97,9 @@ pub(crate) fn view(a: &App) -> View {
                         .text_wrap(true)
                     },
                 ))
-                .child(title("Домены и поддомены", 14.))
+                .child(title("routing.subdomains", 14.))
                 .child(domains.field(a, None))
-                .child(title("Программы · только для туннеля", 14.))
+                .child(title("routing.apps_vpn", 14.))
                 .child(programs::field(a)),
         )
         .child(
@@ -109,7 +113,7 @@ pub(crate) fn view(a: &App) -> View {
                     let lan = lan.clone();
                     move || lan.get()
                 })
-                .child(title("Локальная сеть напрямую", 15.))
+                .child(title("routing.lan", 15.))
                 .child(space())
                 .child(toggle(read))
                 .on_click(move || {
@@ -118,7 +122,7 @@ pub(crate) fn view(a: &App) -> View {
         )
         .child(sets::button(a))
         .child(space())
-        .child(action("Сохранить", "tick", true).on_click(move || {
+        .child(action("common.save", "tick", true).on_click(move || {
             if !domains.commit(&d.note) || !apps.commit(&d.note) {
                 return;
             }

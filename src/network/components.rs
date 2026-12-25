@@ -42,9 +42,9 @@ const CORES: [Core; 3] = [
         digest: "2da71e80878dc270ac83f5893ecbb841f9752a57f1da8ff9325636b4346bc632",
     },
 ];
-const BAD: &str = "Не удалось проверить релиз.";
-const FETCH: &str = "Нет ответа от GitHub. Повторите позже.";
-const SAVE: &str = "Не удалось заменить файл. Проверьте права и закройте ядро.";
+const BAD: &str = "update.invalid_release";
+const FETCH: &str = "update.unavailable";
+const SAVE: &str = "update.replace_failed";
 fn number(s: &str) -> Option<Vec<u32>> {
     if s.is_empty() || s.len() > 32 {
         return None;
@@ -64,11 +64,11 @@ impl Core {
     fn version(&self) -> String {
         let file = self.path();
         let Ok(mut f) = fs::File::open(&file) else {
-            return "Нет файла".into();
+            return "components.missing".into();
         };
         let mut hash = Sha256::new();
         if std::io::copy(&mut Read::by_ref(&mut f).take(128 << 20), &mut hash).is_err() {
-            return "Ошибка чтения".into();
+            return "components.read_error".into();
         }
         let digest = format!("{:x}", hash.finalize());
         if digest == self.digest {
@@ -81,7 +81,7 @@ impl Core {
         {
             return v.into();
         }
-        "Неизвестная версия".into()
+        "components.unknown".into()
     }
     fn archive(&self, version: &str) -> (String, String) {
         match self.exe {
@@ -112,12 +112,10 @@ async fn download(client: &reqwest::Client, url: String, limit: usize) -> Result
 }
 fn unpack(data: Vec<u8>, digest: &str, entry: &str) -> Result<Vec<u8>> {
     if format!("sha256:{:x}", Sha256::digest(&data)) != digest {
-        return Err("Контрольная сумма архива не совпала.");
+        return Err("update.checksum");
     }
     let mut archive = zip::ZipArchive::new(Cursor::new(data)).map_err(|_| BAD)?;
-    let file = archive
-        .by_name(entry)
-        .map_err(|_| "В релизе нет совместимого ядра Windows.")?;
+    let file = archive.by_name(entry).map_err(|_| "update.incompatible")?;
     if !file.is_file() || file.size() > 128 << 20 {
         return Err(BAD);
     }
@@ -145,7 +143,7 @@ impl Staged {
         let file = core.path();
         fs::rename(&self.path, &file).map_err(|_| SAVE)?;
         let info = file.with_extension("version");
-        fs::rename(self.info(), info).map_err(|_| "Ядро обновлено, версия не сохранена.")
+        fs::rename(self.info(), info).map_err(|_| "update.unsaved")
     }
     fn info(&self) -> PathBuf {
         self.path.with_extension("info")
@@ -245,7 +243,7 @@ impl Desk {
             {
                 h.abort();
                 self.updating.set(None);
-                self.log("Обновление отменено");
+                self.log("update.cancelled");
             }
             return;
         }
@@ -261,19 +259,19 @@ impl Desk {
                 let result = crate::profiles::load::run(async {
                     Abortable::new(prepare(&CORES[i], &current), cancel)
                         .await
-                        .unwrap_or(Err("Обновление отменено."))
+                        .unwrap_or(Err("update.cancel_error"))
                 });
                 let _ = tx.send(result);
             })
             .is_err()
         {
-            self.note.set("Не удалось запустить обновление.".into());
+            self.note.set("update.start_failed".into());
             return;
         }
         self.update_cancel.replace(Some(handle.clone()));
         self.updating.set(Some(i));
         self.note.set(String::new());
-        self.log("Проверка обновлений");
+        self.log("update.checking");
         let a = self.clone();
         self.tasks.spawn(async move {
             let result = rx.await.unwrap_or(Err(FETCH));
@@ -284,19 +282,18 @@ impl Desk {
             a.updating.set(None);
             let core = &CORES[i];
             let message = match result {
-                Ok(Update::Current) => crate::i18n::t("{} уже обновлён.").replace("{}", core.name),
+                Ok(Update::Current) => crate::i18n::t("update.current").replace("{}", core.name),
                 Ok(Update::Manual(v)) => {
-                    crate::i18n::t("Доступен Zapret {v}. Откройте релиз для ручной установки.")
-                        .replace("{v}", &v.to_string())
+                    crate::i18n::t("update.zapret").replace("{v}", &v.to_string())
                 }
                 Ok(Update::Ready(staged)) => {
                     if a.online.get() || a.busy.get().is_some() || a.tests.get().is_some() {
-                        "Идёт подключение или проверка. Обновите после завершения.".into()
+                        "update.busy".into()
                     } else if let Err(e) = staged.install(core) {
                         e.into()
                     } else {
                         a.versions.update(|v| v[i] = staged.version.clone());
-                        crate::i18n::t("{} обновлён до {}.")
+                        crate::i18n::t("update.success")
                             .replacen("{}", core.name, 1)
                             .replace("{}", &staged.version)
                     }
@@ -370,11 +367,11 @@ pub fn view(a: &App) -> View {
                             .child(icon(if pending { "close" } else { "sync" }, INK, 16.))
                             .child(caption(
                                 if pending {
-                                    "Отменить"
+                                    "common.cancel"
                                 } else if i == 2 {
-                                    "Проверить"
+                                    "update.check"
                                 } else {
-                                    "Обновить"
+                                    "update.install"
                                 },
                                 14.,
                                 INK,
@@ -385,7 +382,7 @@ pub fn view(a: &App) -> View {
         );
         if i == 2 {
             controls = controls.child(
-                action("Релиз", "external", false)
+                action("update.release", "external", false)
                     .grow()
                     .h(39.)
                     .rounded(20.)

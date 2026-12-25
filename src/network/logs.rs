@@ -65,7 +65,7 @@ pub fn view(a: &App, cx: &mut Context) -> View {
     let clear = a.logs.clone();
     let reset = page.clone();
     let mut bar = row().gap(6.).items_center();
-    for (flag, name) in [(false, "Все"), (true, "Ядра")] {
+    for (flag, name) in [(false, "common.all"), (true, "logs.cores")] {
         let selected = filter.clone();
         let on = filter.clone();
         let p = page.clone();
@@ -88,7 +88,7 @@ pub fn view(a: &App, cx: &mut Context) -> View {
         );
     }
     let toolbar = bar.child(space()).child(caption("UTC", 12., DIM)).child(
-        tool("Очистить журнал", "trash").on_click(move || {
+        tool("logs.clear", "trash").on_click(move || {
             output::drain();
             clear.set(Vec::new());
             reset.set(0);
@@ -114,11 +114,11 @@ pub fn view(a: &App, cx: &mut Context) -> View {
                 buffer.push('\n');
             }
             if buffer.is_empty() {
-                buffer.push_str(if cores {
-                    "Ожидание вывода ядер…"
+                buffer.push_str(&crate::i18n::t(if cores {
+                    "logs.waiting"
                 } else {
-                    "Журнал очищен"
-                });
+                    "logs.cleared"
+                }));
             }
             let mut terminal = column().grow().h(0.).gap(6.).child(
                 scroll(cx.state(0.))
@@ -150,7 +150,7 @@ pub fn view(a: &App, cx: &mut Context) -> View {
                         .h(30.)
                         .child(
                             base_button()
-                                .label(crate::i18n::t("Новее"))
+                                .label(crate::i18n::t("logs.newer"))
                                 .size(34., 30.)
                                 .child(icon("left", 0xffffff, 15.))
                                 .disabled(n == 0)
@@ -161,7 +161,7 @@ pub fn view(a: &App, cx: &mut Context) -> View {
                         .child(caption(format!("{} / {}", n + 1, last + 1), 12., 0xbbbbbb))
                         .child(
                             base_button()
-                                .label(crate::i18n::t("Старее"))
+                                .label(crate::i18n::t("logs.older"))
                                 .size(34., 30.)
                                 .child(icon("arrow", 0xffffff, 15.))
                                 .disabled(n >= last)

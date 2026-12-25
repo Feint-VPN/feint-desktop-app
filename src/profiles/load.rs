@@ -20,7 +20,7 @@ pub fn run<T>(future: impl Future<Output = Result<T>>) -> Result<T> {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
-        .map_err(|_| "Не удалось начать загрузку.")?
+        .map_err(|_| "download.start_failed")?
         .block_on(future)
 }
 impl Desk {
@@ -28,7 +28,7 @@ impl Desk {
         if let Some(task) = self.transfer.take() {
             task.abort();
             self.loading.set(None);
-            self.log("Загрузка отменена");
+            self.log("download.cancelled");
         }
     }
     pub fn load(self: &App, c: Load) {
@@ -52,13 +52,13 @@ impl Desk {
                 let result = run(async {
                     Abortable::new(fetch(c), registration)
                         .await
-                        .unwrap_or(Err("Загрузка отменена."))
+                        .unwrap_or(Err("download.cancel_error"))
                 });
                 let _ = tx.send(result);
             })
             .is_err()
         {
-            self.note.set("Не удалось создать задачу.".into());
+            self.note.set("task.start_failed".into());
             return;
         }
         self.note.set(String::new());
@@ -67,7 +67,7 @@ impl Desk {
         self.loading.set(Some(kind));
         let a = self.clone();
         self.tasks.spawn(async move {
-            let response = rx.await.unwrap_or(Err("Загрузка прервалась."));
+            let response = rx.await.unwrap_or(Err("download.interrupted"));
             if handle.is_aborted() {
                 return;
             }
@@ -110,9 +110,9 @@ impl Desk {
                                 a.reset_list();
                             }
                             a.log(if kind == Activity::Refresh {
-                                "Подписка обновлена"
+                                "subscription.updated"
                             } else {
-                                "Профиль добавлен"
+                                "profiles.added"
                             });
                         }
                     } else {

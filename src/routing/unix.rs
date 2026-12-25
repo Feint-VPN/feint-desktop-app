@@ -18,7 +18,7 @@ pub fn field(a: &App) -> View {
         .gap(6.)
         .child(a.apps.field(a, Some((Icons, Default::default()))).grow())
         .child(
-            tool("Выберите приложение", "folder")
+            tool("routing.select_app", "folder")
                 .size(46., 46.)
                 .rounded(23.)
                 .on_click(move || {
@@ -26,7 +26,7 @@ pub fn field(a: &App) -> View {
                         && let Some(name) = path.file_name().and_then(|f| f.to_str())
                     {
                         if name.contains([',', ';', '\n']) {
-                            note.set("Укажите имя процесса.".into());
+                            note.set("routing.process_required".into());
                         } else {
                             browse.insert(name, &note);
                         }

@@ -62,7 +62,7 @@ impl Options {
             selected.push("QUIC");
         }
         if selected.is_empty() {
-            "Выберите протоколы".into()
+            "zapret.protocols".into()
         } else {
             selected.join("  ·  ")
         }
@@ -79,7 +79,7 @@ impl Options {
             args.push("--wf-udp=443");
         }
         if args.is_empty() {
-            return Err("Выберите хотя бы один протокол.");
+            return Err("zapret.protocol_required");
         }
         let mut first = true;
         for (on, group) in [(self.http, HTTP), (self.https, HTTPS), (self.quic, QUIC)] {
@@ -145,11 +145,11 @@ fn menu_control_view(protocol: &'static str, port: &'static str, signal: Signal<
         .child(toggle(signal).pointer_events(false))
 }
 #[cfg(windows)]
-const MISSING: &str = "Нет файлов Zapret. Проверьте папку runtime.";
+const MISSING: &str = "zapret.missing";
 #[cfg(windows)]
-const ADMIN: &str = "Для Zapret откройте Feint от имени администратора.";
+const ADMIN: &str = "zapret.admin";
 #[cfg(windows)]
-const FAILED: &str = "Запуск Zapret не удался. Проверьте WinDivert и права.";
+const FAILED: &str = "zapret.failed";
 #[cfg(windows)]
 fn folder() -> PathBuf {
     engine::core("sing-box").with_file_name("zapret")
@@ -250,9 +250,9 @@ pub fn details(d: &App, cx: &mut Context) -> (View, View) {
             "sliders",
             "Zapret",
             if restart {
-                "Сайты видят ваш IP. Для запуска нужны права администратора."
+                "zapret.admin_hint"
             } else {
-                "Прямое соединение. Сайты видят ваш IP."
+                "zapret.direct_hint"
             },
         ))
         .child(draft.view());
@@ -262,7 +262,7 @@ pub fn details(d: &App, cx: &mut Context) -> (View, View) {
         let ui = d.clone();
         let data = draft.clone();
         body = body.child(
-            action("Сохранить и перезапустить", "shield", false)
+            action("reload.save", "shield", false)
                 .w_full()
                 .on_click(move || {
                     let options = data.read();
@@ -274,14 +274,14 @@ pub fn details(d: &App, cx: &mut Context) -> (View, View) {
                         if crate::app::window::restart_as_admin() {
                             ui.window.close();
                         } else {
-                            ui.note.set("Перезапуск отменён.".into());
+                            ui.note.set("reload.cancelled".into());
                         }
                     }
                 }),
         );
     }
     let ui = d.clone();
-    let submit = action("Сохранить", "tick", true)
+    let submit = action("common.save", "tick", true)
         .h(46.)
         .w_full()
         .on_click(move || {

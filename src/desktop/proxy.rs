@@ -7,9 +7,9 @@ use serde::{Deserialize, Serialize};
 use std::{fs, path::Path, ptr::null};
 use windows_sys::Win32::{Foundation::GlobalFree, Networking::WinInet::*};
 
-const READ: &str = "Не удалось прочитать прокси Windows.";
-const WRITE: &str = "Не удалось настроить прокси Windows.";
-const RECOVER: &str = "Проверьте прокси Windows. Восстановление не завершено.";
+const READ: &str = "proxy.read_failed";
+const WRITE: &str = "proxy.configure_failed";
+const RECOVER: &str = "proxy.restore_failed";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct Config {

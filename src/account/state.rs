@@ -37,8 +37,8 @@ impl Desk {
             }
             match urls {
                 Some(links) if !links.is_empty() => self.load(Load::Sync(links)),
-                Some(_) => self.note.set("У этого аккаунта нет подписок.".into()),
-                None => self.note.set("Не удалось загрузить подписки.".into()),
+                Some(_) => self.note.set("account.no_subscriptions".into()),
+                None => self.note.set("account.load_failed".into()),
             }
         }
     }

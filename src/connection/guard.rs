@@ -20,7 +20,7 @@ use windows_sys::{
     },
     core::{GUID, w},
 };
-const FAILED: &str = "Kill Switch не включён. Проверьте права и службу BFE.";
+const FAILED: &str = "guard.inactive";
 use super::engine::TUN_IP;
 
 fn interface() -> Result<u64> {
@@ -44,7 +44,7 @@ fn interface() -> Result<u64> {
             || GetUnicastIpAddressEntry(&mut row) != 0
             || row.InterfaceLuid.Value == 0
         {
-            return Err("Kill Switch не нашёл интерфейс Feint.");
+            return Err("guard.interface_missing");
         }
         Ok(row.InterfaceLuid.Value)
     }

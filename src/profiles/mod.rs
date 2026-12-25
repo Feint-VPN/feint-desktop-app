@@ -26,7 +26,7 @@ pub(crate) fn import_form(d: &App, cx: &mut Context) -> (View, View) {
     let field = secret_field(
         d,
         Some(Activity::Import),
-        "Ссылка или Base64",
+        "import.link",
         link.clone(),
         Some(clipboard),
     );
@@ -34,11 +34,7 @@ pub(crate) fn import_form(d: &App, cx: &mut Context) -> (View, View) {
         .w_full()
         .px(18.)
         .gap(18.)
-        .child(intro(
-            "import",
-            "Импорт профиля",
-            "Вставьте ссылку, выберите файл подписки или изображение с QR-кодом.",
-        ))
+        .child(intro("import", "profiles.import", "import.hint"))
         .child(field)
         .child({
             let files = d.clone();
@@ -46,13 +42,13 @@ pub(crate) fn import_form(d: &App, cx: &mut Context) -> (View, View) {
             row()
                 .gap(8.)
                 .child(
-                    action("Файл или QR", "folder", false)
+                    action("import.file", "folder", false)
                         .grow()
                         .on_click(move || {
                             if let Some(path) = rfd::FileDialog::new()
-                                .set_title(crate::i18n::t("Импорт профиля"))
+                                .set_title(crate::i18n::t("profiles.import"))
                                 .add_filter(
-                                    "Подписка или QR-код",
+                                    crate::i18n::t("import.file_filter"),
                                     &["txt", "json", "conf", "png", "jpg", "jpeg"],
                                 )
                                 .pick_file()
@@ -62,7 +58,7 @@ pub(crate) fn import_form(d: &App, cx: &mut Context) -> (View, View) {
                         }),
                 )
                 .child(
-                    action("Вручную", "pencil", false)
+                    action("import.manual", "pencil", false)
                         .grow()
                         .on_click(move || manual.open(Sheet::Server(None))),
                 )
@@ -71,7 +67,7 @@ pub(crate) fn import_form(d: &App, cx: &mut Context) -> (View, View) {
     let submit = proceed().on_click(move || {
         let raw = link.get();
         if raw.trim().is_empty() {
-            a.note.set("Сначала вставьте ссылку.".into());
+            a.note.set("import.paste_first".into());
             return;
         }
         a.load(Load::Import(raw));
@@ -83,7 +79,7 @@ fn paste_button(d: &App, link: Signal<String>) -> View {
     let ui = d.clone();
     let paste = link;
     base_button()
-        .label(crate::i18n::t("Вставить из буфера обмена"))
+        .label(crate::i18n::t("common.paste"))
         .size(36., 36.)
         .rounded(18.)
         .hover(|s| s.bg(rgba(0x0000000c)))
@@ -97,7 +93,7 @@ fn paste_button(d: &App, link: Signal<String>) -> View {
                     ui.note.set(String::new());
                 }
                 _ => {
-                    ui.note.set("Скопируйте ссылку или подписку.".into());
+                    ui.note.set("import.copy_first".into());
                 }
             },
         )
@@ -111,7 +107,7 @@ pub fn picker(a: &App) -> View {
         let actions = menu.clone();
         let state = desk.loading.clone();
         let trigger = hit()
-            .label(crate::i18n::t("Профили"))
+            .label(crate::i18n::t("profiles.title"))
             .veil()
             .rounded(19.)
             .h(38.)
@@ -127,7 +123,13 @@ pub fn picker(a: &App) -> View {
             .px(10.)
             .gap(6.)
             .child(icon("folder", INK, 17.))
-            .child(title(cfg.profile.name(), 14.).grow().w(0.).truncate())
+            .child(
+                raw_text(cfg.profile.name(), 14., INK)
+                    .font_weight(600)
+                    .grow()
+                    .w(0.)
+                    .truncate(),
+            )
             .child(icon("chevron", DIM, 14.));
         let page = cx.state(0usize);
         let page_no = page.clone();
@@ -148,7 +150,8 @@ pub fn picker(a: &App) -> View {
                             .pressed_when(move || i == 0)
                             .child(mark(i == 0))
                             .child(
-                                title(label, 14.)
+                                raw_text(label, 14., INK)
+                                    .font_weight(600)
                                     .grow()
                                     .w(0.)
                                     .truncate()
@@ -175,7 +178,7 @@ pub fn picker(a: &App) -> View {
                             .w_full()
                             .gap(6.)
                             .child(
-                                choice("Назад")
+                                choice(&crate::i18n::t("common.back"))
                                     .w(0.)
                                     .grow()
                                     .disabled(n == 0)
@@ -185,7 +188,7 @@ pub fn picker(a: &App) -> View {
                                     }),
                             )
                             .child(
-                                choice("Далее")
+                                choice(&crate::i18n::t("common.next"))
                                     .w(0.)
                                     .grow()
                                     .disabled(n >= last)
@@ -206,13 +209,11 @@ pub fn picker(a: &App) -> View {
             .w_full()
             .gap(2.)
             .child(list)
-            .child(menu.command("Настроить профиль", "sliders", move || {
+            .child(menu.command("profiles.edit", "sliders", move || {
                 owner.open(Sheet::Profile(0))
             }))
-            .child(menu.command("Добавить профиль", "plus", move || {
-                add.open(Sheet::Import)
-            }));
-        menu.render(cx, &desk, "Профили", trigger, 258., content)
+            .child(menu.command("profiles.add", "plus", move || add.open(Sheet::Import)));
+        menu.render(cx, &desk, "profiles.title", trigger, 258., content)
     })
 }
 
@@ -223,11 +224,11 @@ pub fn edit(d: &App, i: usize, cx: &mut Context) -> (View, View, View) {
     };
     let name = cx.state(p.name());
     let mut details =
-        vec![crate::i18n::t("Серверов · {}").replace("{}", &p.routes.len().to_string())];
+        vec![crate::i18n::t("profiles.server_count").replace("{}", &p.routes.len().to_string())];
     if let Some(total) = p.usage.transferred {
         let used = crate::connection::bytes(total);
         details.push(p.usage.total.map_or(used.clone(), |limit| {
-            crate::i18n::t("{used} из {}")
+            crate::i18n::t("profiles.usage")
                 .replace("{used}", &used)
                 .replace("{}", &crate::connection::bytes(limit))
         }));
@@ -235,9 +236,9 @@ pub fn edit(d: &App, i: usize, cx: &mut Context) -> (View, View, View) {
     if let Some(end) = p.usage.expires {
         let now = library::now();
         details.push(if end <= now {
-            crate::i18n::t("Подписка истекла")
+            crate::i18n::t("subscription.expired")
         } else {
-            crate::i18n::t("Осталось {} дн.")
+            crate::i18n::t("subscription.days_left")
                 .replace("{}", &(end - now).div_ceil(86400).to_string())
         });
     }
@@ -248,15 +249,10 @@ pub fn edit(d: &App, i: usize, cx: &mut Context) -> (View, View, View) {
         .gap(14.)
         .child(intro(
             "sliders",
-            "Настройки профиля",
+            "profiles.settings",
             &details.join("  ·  "),
         ))
-        .child(input(
-            "Название профиля",
-            "Название профиля",
-            name.clone(),
-            false,
-        ));
+        .child(input("profiles.name", "profiles.name", name.clone(), false));
     if !p.urls.is_empty() {
         let text = auto.clone();
         let toggle = auto.clone();
@@ -266,15 +262,15 @@ pub fn edit(d: &App, i: usize, cx: &mut Context) -> (View, View, View) {
                 .veil()
                 .h(44.)
                 .px(14.)
-                .child(caption("Автообновление", 14., INK))
+                .child(caption("profiles.auto_update", 14., INK))
                 .child(space())
                 .child(changing(
                     move || {
                         if text.get() {
-                            crate::i18n::t("Каждые {hours} ч")
+                            crate::i18n::t("profiles.interval")
                                 .replace("{hours}", &hours.to_string())
                         } else {
-                            "Выкл.".into()
+                            "common.disabled".into()
                         }
                     },
                     14.,
@@ -287,13 +283,13 @@ pub fn edit(d: &App, i: usize, cx: &mut Context) -> (View, View, View) {
     }
     let a = d.clone();
     let del = d.clone();
-    let submit = action("Сохранить", "", true)
+    let submit = action("common.save", "", true)
         .w_full()
         .h(46.)
         .on_click(move || {
             let text = name.get();
             if !valid_name(&text) {
-                a.note.set("Введите название до 96 символов.".into());
+                a.note.set("profiles.name_limit".into());
                 return;
             }
             a.save(|s| {
@@ -309,7 +305,7 @@ pub fn edit(d: &App, i: usize, cx: &mut Context) -> (View, View, View) {
     (
         panel,
         submit,
-        tool("Удалить профиль", "trash").on_click(move || del.open(Sheet::Remove(i))),
+        tool("profiles.delete", "trash").on_click(move || del.open(Sheet::Remove(i))),
     )
 }
 fn valid_name(s: &str) -> bool {
@@ -320,17 +316,17 @@ pub fn remove(d: &App, i: usize) -> (View, View) {
     let back = d.clone();
     let panel = column().px(18.).child(intro(
         "trash",
-        "Удалить профиль?",
-        "Серверы этого профиля исчезнут с компьютера. Остальные профили и правила сохранятся.",
+        "profiles.confirm_delete",
+        "profiles.delete_hint",
     ));
     let submit = row()
         .gap(GAP)
         .child(
-            action("Отмена", "", false)
+            action("profiles.cancel", "", false)
                 .grow()
                 .on_click(move || back.open(Sheet::Profile(i))),
         )
-        .child(action("Удалить", "", true).grow().on_click(move || {
+        .child(action("common.delete", "", true).grow().on_click(move || {
             if a.save(|s| s.remove_profile(i)) {
                 if i == 0 {
                     a.reset_list()

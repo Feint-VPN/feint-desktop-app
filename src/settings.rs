@@ -43,8 +43,8 @@ pub struct Settings {
     pub modified: Option<std::time::SystemTime>,
     #[serde(default)]
     pub experimental: crate::network::experimental::Options,
-    #[serde(default)]
-    pub english: bool,
+    #[serde(default, alias = "english")]
+    pub locale: crate::i18n::Locale,
     #[serde(default)]
     pub desktop: crate::desktop::Preferences,
     pub profile: Profile,
@@ -72,9 +72,9 @@ pub use vault::home;
 #[cfg(unix)]
 use vault::protect;
 #[cfg(unix)]
-const STORAGE: &str = "Нет доступа к хранилищу ключей.";
+const STORAGE: &str = "storage.keychain_failed";
 #[cfg(windows)]
-const STORAGE: &str = "Нет доступа к защищённому хранилищу Windows.";
+const STORAGE: &str = "storage.access_denied";
 #[cfg(windows)]
 pub fn home() -> Result<PathBuf> {
     let dir = PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or(STORAGE)?).join("FeintDesktop");
@@ -137,7 +137,7 @@ impl Settings {
                     serde_json::from_slice(&protect(data, false)?).map_err(|_| STORAGE)?;
                 #[cfg(unix)]
                 if s.kill_switch || s.mode == Mode::Zapret || s.desktop.system_proxy {
-                    return Err("Настройки требуют Windows.");
+                    return Err("settings.windows_only");
                 }
                 s.modified = modified;
                 Ok(s)
@@ -180,8 +180,7 @@ impl Settings {
             .write(true)
             .open(dir.join("profile.lock"))
             .map_err(|_| STORAGE)?;
-        lock.try_lock()
-            .map_err(|_| "Профиль занят. Попробуйте ещё раз.")?;
+        lock.try_lock().map_err(|_| "profiles.busy")?;
         let path = dir.join("profile.bin");
         let current = match fs::metadata(&path) {
             Ok(m) => Some(m.modified().map_err(|_| STORAGE)?),
@@ -189,7 +188,7 @@ impl Settings {
             _ => return Err(STORAGE),
         };
         if current != self.modified {
-            return Err("Профили изменены в другом окне. Откройте Feint заново.");
+            return Err("profiles.changed");
         }
         let data = protect(serde_json::to_vec(self).map_err(|_| STORAGE)?, true)?;
         let temp = path.with_extension(format!("{}.tmp", std::process::id()));

@@ -36,7 +36,7 @@ impl Flyout {
     pub fn command(&self, label: &str, glyph: &str, f: impl Fn() + 'static) -> View {
         let menu = self.clone();
         let f = Rc::new(f);
-        choice(label)
+        choice(&crate::i18n::t(label))
             .child(icon(glyph, INK, 17.).pointer_events(false))
             .child(caption(label, 14., INK).pointer_events(false))
             .on_click(move || {
@@ -144,7 +144,7 @@ impl Flyout {
                     .translate(0., if top { 10. * f } else { -10. * f })
                     .opacity(if ph > 0. { (k * 1.6).min(1.) } else { 0. })
             });
-        let panel = modal(label, visible)
+        let panel = modal(crate::i18n::t(label), visible)
             .autofocus(false)
             .p(0.)
             .border(0.)

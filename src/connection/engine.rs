@@ -23,11 +23,11 @@ use windows_sys::Win32::{
     System::JobObjects::*,
 };
 
-const FAIL: &str = "Не удалось запустить ядро. Проверьте профиль, права и порты.";
+const FAIL: &str = "core.start_failed";
 pub(super) const TUN_IP: std::net::Ipv4Addr = std::net::Ipv4Addr::new(172, 29, 155, 1);
 #[cfg(windows)]
-const JOB: &str = "Windows не удалось изолировать процессы VPN.";
-const TUN: &str = "Запустите Feint от имени администратора или выберите Proxy.";
+const JOB: &str = "guard.isolation_failed";
+const TUN: &str = "connection.admin_required";
 
 pub fn core(name: &str) -> PathBuf {
     let exe = std::env::current_exe().unwrap_or_default();
@@ -68,12 +68,12 @@ fn protected(s: &Settings, probe: bool) -> bool {
     !probe && s.mode == Mode::Vpn && s.kill_switch
 }
 fn config(s: &Settings, probe: bool) -> Result<Config> {
-    let route = s.profile.current().ok_or("Сначала добавьте профиль.")?;
+    let route = s.profile.current().ok_or("profiles.add_first")?;
     let port = if probe || s.mode == Mode::Vpn {
         free_port()?
     } else {
         if !crate::desktop::valid_address(&s.desktop.address) {
-            return Err("Проверьте адрес Proxy.");
+            return Err("proxy.check_address");
         }
         s.desktop.address.port()
     };
@@ -328,7 +328,7 @@ impl Session {
             && settings.rules.domains.is_empty()
             && settings.rules.sets.is_empty()
         {
-            return Err("Для программ нужен туннель. Добавьте домены или выберите «Исключить».");
+            return Err("routing.vpn_required");
         }
         if !probe {
             crate::network::tail::clear();
@@ -337,7 +337,7 @@ impl Session {
         let protect = protected(settings, probe);
         #[cfg(unix)]
         if protect {
-            return Err("Настройки требуют Windows.");
+            return Err("settings.windows_only");
         }
         #[cfg(windows)]
         let mut peer = None;
@@ -348,7 +348,7 @@ impl Session {
                 .to_socket_addrs()
                 .ok()
                 .and_then(|mut a| a.next())
-                .ok_or("Не удалось определить IP-адрес сервера.")?;
+                .ok_or("server.resolve_failed")?;
             if let Some(x) = cfg.xray.as_mut() {
                 x["outbounds"][0]["settings"]["address"] = json!(addr.ip().to_string());
             } else {

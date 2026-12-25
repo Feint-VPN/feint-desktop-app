@@ -55,20 +55,20 @@ fn header(a: &App, window: zgx_desktop::WindowHandle) -> View {
                 );
             } else {
                 let name = match page {
-                    Scene::Member => "Аккаунт Feint",
-                    Scene::Locations => "Серверы",
-                    Scene::Components => "Компоненты",
-                    Scene::Experiments => "Эксперименты",
-                    Scene::Speed => "Тест скорости",
-                    Scene::Logs => "Журнал событий",
-                    Scene::Connection => "Подключение",
-                    Scene::Network => "Настройки",
-                    Scene::Application => "Приложение",
-                    Scene::Routing => "Маршрутизация",
+                    Scene::Member => "account.title",
+                    Scene::Locations => "servers.title",
+                    Scene::Components => "components.title",
+                    Scene::Experiments => "experiments.title",
+                    Scene::Speed => "speed.title",
+                    Scene::Logs => "logs.title",
+                    Scene::Connection => "connection.title",
+                    Scene::Network => "settings.title",
+                    Scene::Application => "settings.application",
+                    Scene::Routing => "routing.title",
                     Scene::Overview => unreachable!(),
                 };
                 let d = a.clone();
-                bar = bar.child(tool("Назад", "left").on_click(move || {
+                bar = bar.child(tool("common.back", "left").on_click(move || {
                     d.goto(
                         if matches!(
                             page,
@@ -118,7 +118,7 @@ fn header(a: &App, window: zgx_desktop::WindowHandle) -> View {
                         .rounded(19.)
                         .px(8.)
                         .gap(2.)
-                        .label(crate::i18n::t("Отменить загрузку"))
+                        .label(crate::i18n::t("download.cancel"))
                         .child(progress::dots(v.label(), false).w(26.))
                         .child(icon("close", INK, 15.))
                         .on_click(move || desk.cancel_load())
@@ -135,8 +135,8 @@ fn header(a: &App, window: zgx_desktop::WindowHandle) -> View {
     };
     bar.child(space())
         .child(loading)
-        .child(tool("Свернуть", "minus").on_click(minimize))
-        .child(tool("Закрыть", "close").on_click(move || {
+        .child(tool("window.minimize", "minus").on_click(minimize))
+        .child(tool("common.close", "close").on_click(move || {
             #[cfg(windows)]
             if crate::desktop::tray::hide_on_close(&close) {
                 return;

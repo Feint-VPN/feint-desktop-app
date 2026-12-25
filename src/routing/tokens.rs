@@ -46,7 +46,7 @@ impl Tokens {
     }
     pub fn insert(&self, s: &str, note: &crate::ui::notice::Notice) -> bool {
         let Some(list) = merged(&self.items.with_untracked(Clone::clone), s) else {
-            note.set("Не больше 4 096 символов в поле.".into());
+            note.set("routing.field_limit".into());
             return false;
         };
         self.items.set(list);
@@ -81,7 +81,7 @@ impl Tokens {
                         base_button()
                             .h(30.)
                             .px(2.)
-                            .label(crate::i18n::t("Показать предыдущий элемент"))
+                            .label(crate::i18n::t("common.previous_item"))
                             .child(caption(format!("+{}", n - 1), 12., DIM))
                             .on_click(move || {
                                 select.cursor.set(if idx == 0 { n - 1 } else { idx - 1 });
@@ -102,7 +102,13 @@ impl Tokens {
                     .w(0.)
                     .justify_start()
                     .child(symbol)
-                    .child(title(name, 12.).truncate().w(0.).grow())
+                    .child(
+                        raw_text(name, 12., INK)
+                            .font_weight(600)
+                            .truncate()
+                            .w(0.)
+                            .grow(),
+                    )
                     .on_click(move || {
                         if edit.draft.get().is_empty()
                             && edit.items.with(|list| list.get(idx) == Some(&item))
@@ -128,7 +134,7 @@ impl Tokens {
                         .child(
                             base_button()
                                 .size(23., 23.)
-                                .label(crate::i18n::t("Убрать"))
+                                .label(crate::i18n::t("common.remove"))
                                 .rounded(12.)
                                 .hover(|s| s.bg(rgba(0x00000013)))
                                 .child(icon("close", INK, 14.))
@@ -181,9 +187,9 @@ impl Tokens {
             let msg = note.clone();
             let field = text_input(
                 if app {
-                    "Программы"
+                    "routing.apps"
                 } else {
-                    "Домены"
+                    "routing.domains"
                 },
                 tokens.draft.clone(),
             )
@@ -232,9 +238,9 @@ impl Tokens {
                         if !blank {
                             ""
                         } else if !empty {
-                            "Ещё…"
+                            "common.more"
                         } else if app {
-                            "Имя программы"
+                            "routing.app_name"
                         } else {
                             "example.com"
                         },
@@ -274,7 +280,7 @@ impl Tokens {
                     base_button()
                         .size(28., 28.)
                         .rounded(14.)
-                        .label(crate::i18n::t("Добавить"))
+                        .label(crate::i18n::t("common.add"))
                         .hover(|s| s.bg(rgba(0x0000000e)))
                         .child(icon("plus", INK, 17.))
                         .disabled_when(move || val.get().trim().is_empty())

@@ -1,7 +1,7 @@
 use reqwest::Client;
 use std::{io::Cursor, sync::Arc, time::Duration};
 use zgx::image::ImageData;
-pub const INVALID: &str = "Нужна прямая ссылка на изображение с i.pinimg.com.";
+pub const INVALID: &str = "avatar.invalid_url";
 
 pub fn allowed(raw: &str) -> bool {
     if raw.len() > 1024 {

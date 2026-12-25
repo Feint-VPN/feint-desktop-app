@@ -1,25 +1,10 @@
 use crate::{app::App, settings::Mode, ui::prelude::*};
 
 const MODES: &[(Mode, &str, &str, &str)] = &[
-    (
-        Mode::Vpn,
-        "VPN",
-        "Системный туннель · нужны права администратора",
-        "vpn-choice",
-    ),
-    (
-        Mode::Proxy,
-        "Proxy",
-        "Локальный HTTP и SOCKS5",
-        "proxy-choice",
-    ),
+    (Mode::Vpn, "VPN", "mode.vpn_hint", "vpn-choice"),
+    (Mode::Proxy, "Proxy", "mode.proxy_hint", "proxy-choice"),
     #[cfg(windows)]
-    (
-        Mode::Zapret,
-        "Zapret",
-        "Прямое соединение без VPN-сервера · нужны права администратора",
-        "zapret-choice",
-    ),
+    (Mode::Zapret, "Zapret", "mode.zapret_hint", "zapret-choice"),
 ];
 const STEP: f32 = 44.;
 const HEIGHT: f32 = STEP * MODES.len() as f32 + 8.;
@@ -90,7 +75,7 @@ pub(crate) fn mode_picker(a: &App, mode: Mode) -> View {
         );
         let blocked = desk.clone();
         let base = soft_control(cx, base_button())
-            .label(format!("Тип подключения, {label}"))
+            .label(crate::i18n::t("mode.accessible").replace("{label}", label))
             .veil()
             .disabled_when(move || blocked.blocked.get() || blocked.busy.get().is_some());
         let trigger = base
@@ -173,7 +158,7 @@ pub(crate) fn mode_picker(a: &App, mode: Mode) -> View {
                     .hover(|s| s)
                     .active(|s| s)
                     .focus(|s| s)
-                    .accessible_description(hint)
+                    .accessible_description(crate::i18n::t(hint))
                     .child(
                         div()
                             .size(9., 9.)
@@ -219,7 +204,7 @@ pub(crate) fn mode_picker(a: &App, mode: Mode) -> View {
                     .transform_origin(0.5, anchor)
                     .scale_xy(stretch(t).0, stretch(t).1)
             });
-        menu("Тип подключения", open, trigger)
+        menu("mode.title", open, trigger)
             .open_over(move || MODES[mode as usize].3.into())
             .match_anchor_width()
             .p(0.)

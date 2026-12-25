@@ -328,7 +328,7 @@ pub(crate) fn proceed() -> View {
         .w_full()
         .rounded(23.)
         .bg(rgb(INK))
-        .child(title("Продолжить", 15.).text_color(rgb(0xffffff)))
+        .child(title("common.continue", 15.).text_color(rgb(0xffffff)))
 }
 fn sheet_form(d: &App, kind: Sheet, cx: &mut Context, handle: View) -> View {
     let loaded = d.settings.borrow().profile.current().is_some();
@@ -369,7 +369,7 @@ fn sheet_form(d: &App, kind: Sheet, cx: &mut Context, handle: View) -> View {
         }
     };
     let dismiss = d.clone();
-    let close = tool("Закрыть", "close").on_click(move || {
+    let close = tool("common.close", "close").on_click(move || {
         dismiss_sheet(&dismiss);
     });
     let busy = d.loading.clone();
@@ -452,7 +452,7 @@ fn sheet_form(d: &App, kind: Sheet, cx: &mut Context, handle: View) -> View {
                                             Styles::new().opacity(t).filter_blur(4. * (1. - t))
                                         })
                                         .child(
-                                            action("Отменить", "close", true)
+                                            action("common.cancel", "close", true)
                                                 .h(46.)
                                                 .w_full()
                                                 .pointer_events_when(move || enabled.get() > 0.5)

@@ -167,13 +167,11 @@ pub(super) fn control(a: &App, cx: &mut Context) -> View {
                     .child(title("IP", 13.))
                     .child(caption("•••  •••  •••  •••", 13., DIM)),
                 State::Pending => line
-                    .child(crate::ui::progress::dots("Определяем IP", false).w(26.))
+                    .child(crate::ui::progress::dots("ip.checking", false).w(26.))
                     .child(icon("close", DIM, 14.)),
-                State::Failed => line.child(icon("sync", DIM, 15.)).child(caption(
-                    "Повторить запрос IP",
-                    13.,
-                    DIM,
-                )),
+                State::Failed => line
+                    .child(icon("sync", DIM, 15.))
+                    .child(caption("ip.retry", 13., DIM)),
                 State::Visible(ip) => {
                     let text = ip.to_string();
                     if text.len() > 26 {
@@ -200,7 +198,7 @@ pub(super) fn control(a: &App, cx: &mut Context) -> View {
         .h(34.)
         .px(10.)
         .rounded(17.)
-        .label(crate::i18n::t("Показать или скрыть внешний IP"))
+        .label(crate::i18n::t("ip.toggle"))
         .child(content)
         .disabled_when(move || busy.get().is_some() || blocked.get())
         .on_click(move || toggle(&desk))

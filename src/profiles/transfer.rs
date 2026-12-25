@@ -23,7 +23,7 @@ pub fn read_json(raw: &str) -> Result<String> {
             links.push_str("vmess://");
             links.push_str(&STANDARD.encode(entry.to_string()));
         } else {
-            return Err("Нужен JSON со списком ссылок или конфигурация VMess WS/TLS.");
+            return Err("import.json_hint");
         }
         links.push('\n');
         if links.len() > MAX_BYTES {
@@ -38,9 +38,9 @@ pub fn read_file(path: std::path::PathBuf) -> Result<String> {
     let mut bytes = Vec::new();
     std::fs::File::open(path)
         .and_then(|f| f.take(MAX + 1).read_to_end(&mut bytes))
-        .map_err(|_| "Не удалось прочитать файл.")?;
+        .map_err(|_| "file.read_failed")?;
     if bytes.len() as u64 > MAX {
-        return Err("Файл больше 8 МиБ.");
+        return Err("file.limit_large");
     }
     if bytes.starts_with(b"\x89PNG") || bytes.starts_with(b"\xff\xd8") {
         let mut reader = ImageReader::new(Cursor::new(&bytes))
@@ -51,15 +51,10 @@ pub fn read_file(path: std::path::PathBuf) -> Result<String> {
         limits.max_image_height = Some(4096);
         limits.max_alloc = Some(80 * 1024 * 1024);
         reader.limits(limits);
-        return scan(
-            reader
-                .decode()
-                .map_err(|_| "Нужно изображение до 4096 × 4096.")?
-                .into_luma8(),
-        );
+        return scan(reader.decode().map_err(|_| "qr.image_size")?.into_luma8());
     }
     if bytes.len() > MAX_BYTES {
-        return Err("Файл больше 2 МиБ.");
+        return Err("file.limit_small");
     }
     String::from_utf8(bytes).map_err(|_| INVALID)
 }
@@ -70,9 +65,9 @@ fn scan(bitmap: GrayImage) -> Result<String> {
         .flatten()
         .filter_map(|c| c.decode().ok())
         .filter_map(|d| String::from_utf8(d.payload).ok());
-    let first = codes.next().ok_or("QR-код не найден.")?;
+    let first = codes.next().ok_or("qr.missing")?;
     if codes.next().is_some() {
-        return Err("Выберите изображение с одним QR-кодом.");
+        return Err("qr.single");
     }
     Ok(first)
 }
@@ -81,7 +76,7 @@ fn scan(bitmap: GrayImage) -> Result<String> {
 pub fn qr(data: &str) -> Result<GrayImage> {
     use qrcode::{EcLevel, QrCode};
     if data.is_empty() || data.len() > 2953 {
-        return Err("Ссылка слишком длинная для QR-кода.");
+        return Err("qr.link_limit");
     }
     for level in [EcLevel::H, EcLevel::Q, EcLevel::M, EcLevel::L] {
         let Ok(code) = QrCode::with_error_correction_level(data, level) else {
@@ -153,18 +148,18 @@ pub fn qr(data: &str) -> Result<GrayImage> {
             return Ok(plain);
         }
     }
-    Err("Для этой ссылки используйте копирование.")
+    Err("qr.copy_hint")
 }
 pub fn export(bitmap: &GrayImage) -> Result<()> {
     if let Some(path) = rfd::FileDialog::new()
-        .set_title(crate::i18n::t("Сохранить QR-код сервера"))
+        .set_title(crate::i18n::t("qr.save_title"))
         .add_filter("PNG", &["png"])
         .set_file_name("Feint.png")
         .save_file()
     {
         bitmap
             .save_with_format(path, image::ImageFormat::Png)
-            .map_err(|_| "Не удалось сохранить QR-код.")?;
+            .map_err(|_| "qr.save_failed")?;
     }
     Ok(())
 }

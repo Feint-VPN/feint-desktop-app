@@ -16,7 +16,7 @@ fn indicator(label: &'static str, light: bool, opacity: Option<Signal<f32>>) -> 
         .items_center()
         .justify_center()
         .gap(5.)
-        .accessible_label(label)
+        .accessible_label(crate::i18n::t(label))
         .pointer_events(false)
         .child({
             let visibility = opacity.clone();

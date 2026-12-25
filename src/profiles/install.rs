@@ -20,13 +20,12 @@ impl Desk {
             return;
         }
         if self.save(move |s| s.put(p, index, true)) {
-            self.log("Профиль добавлен");
+            self.log("profiles.added");
             self.reset_list();
             self.goto(Scene::Locations);
             if skipped > 0 {
                 self.note.set(
-                    crate::i18n::t("Пропущено серверов · {skipped}")
-                        .replace("{skipped}", &skipped.to_string()),
+                    crate::i18n::t("import.skipped").replace("{skipped}", &skipped.to_string()),
                 );
             }
         }

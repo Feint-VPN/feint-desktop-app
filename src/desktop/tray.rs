@@ -40,11 +40,11 @@ fn label(a: &App) -> String {
     let status = if let Some(task) = a.busy.get() {
         task.label()
     } else if a.blocked.get() {
-        "Kill Switch · сеть заблокирована"
+        "guard.blocked"
     } else if a.online.get() {
-        "Включено"
+        "common.on"
     } else {
-        "Выключено"
+        "common.off"
     };
     let mode = match a.settings.borrow().mode {
         crate::settings::Mode::Vpn => "VPN",
@@ -104,11 +104,11 @@ fn popup(hwnd: HWND, a: &App) {
             .collect::<Vec<_>>()
     };
     let connect = if a.blocked.get() {
-        wide("Разблокировать сеть")
+        wide("guard.unblock_network")
     } else if a.online.get() {
-        wide("Отключить")
+        wide("connection.disconnect")
     } else {
-        wide("Подключить")
+        wide("connection.connect")
     };
     let disabled = if a.busy.get().is_some() || a.sheet.get().is_some() {
         MF_GRAYED
@@ -122,11 +122,11 @@ fn popup(hwnd: HWND, a: &App) {
         if menu.is_null() {
             return;
         }
-        AppendMenuW(menu, MF_STRING, 1, wide("Открыть Feint").as_ptr());
+        AppendMenuW(menu, MF_STRING, 1, wide("tray.open").as_ptr());
         AppendMenuW(menu, MF_STRING | disabled, 2, connect.as_ptr());
-        AppendMenuW(menu, MF_STRING, 3, wide("Настройки").as_ptr());
+        AppendMenuW(menu, MF_STRING, 3, wide("settings.title").as_ptr());
         AppendMenuW(menu, MF_SEPARATOR, 0, null());
-        AppendMenuW(menu, MF_STRING, 4, wide("Выйти").as_ptr());
+        AppendMenuW(menu, MF_STRING, 4, wide("tray.quit").as_ptr());
         let mut p = POINT::default();
         GetCursorPos(&mut p);
         SetForegroundWindow(hwnd);

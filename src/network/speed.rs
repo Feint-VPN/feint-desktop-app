@@ -54,7 +54,7 @@ impl Measurements {
     }
 }
 pub(crate) fn delay(ms: u64) -> String {
-    format!("{ms} {}", crate::i18n::t("мс"))
+    format!("{ms} {}", crate::i18n::t("units.ms"))
 }
 struct Target {
     http: Client,
@@ -179,11 +179,11 @@ fn run(a: &App) {
         match result {
             Some(stats) => {
                 if stats.up.is_none() {
-                    ui.note.set("Не удалось измерить отдачу.".into());
+                    ui.note.set("speed.upload_failed".into());
                 }
                 d.result.set(stats);
             }
-            None => ui.note.set("Тест недоступен. Проверьте соединение.".into()),
+            None => ui.note.set("speed.unavailable".into()),
         }
     });
 }
@@ -266,9 +266,9 @@ pub fn watch(app: &App) {
 pub fn view(a: &App) -> View {
     let mut list = column().grow().gap(9.).px(14.).pt(6.);
     for (i, (glyph, name)) in [
-        ("pulse", "Задержка"),
-        ("down", "Загрузка"),
-        ("up", "Отдача"),
+        ("pulse", "speed.latency"),
+        ("down", "speed.download"),
+        ("up", "speed.upload"),
     ]
     .into_iter()
     .enumerate()
@@ -292,7 +292,7 @@ pub fn view(a: &App) -> View {
                                 return s.ms.map(delay).unwrap_or_else(|| "—".into());
                             }
                             (if i == 1 { s.down } else { s.up })
-                                .map(|n| format!("{n:.1} {}", crate::i18n::t("Мбит/с")))
+                                .map(|n| format!("{n:.1} {}", crate::i18n::t("units.mbps")))
                                 .unwrap_or_else(|| "—".into())
                         })
                     },
@@ -312,9 +312,9 @@ pub fn view(a: &App) -> View {
             |tunnel, _| {
                 caption(
                     if tunnel {
-                        "Через сервер Feint · Cloudflare · до 10 МБ"
+                        "speed.via_server"
                     } else {
-                        "Напрямую · Cloudflare · до 10 МБ"
+                        "speed.direct"
                     },
                     13.,
                     DIM,
@@ -333,14 +333,14 @@ pub fn view(a: &App) -> View {
                     |running, _| {
                         let mut r = row().items_center().gap(8.);
                         if running {
-                            r = r.child(crate::ui::progress::dots("Тест", true));
+                            r = r.child(crate::ui::progress::dots("speed.title", true));
                         }
                         r.child(
                             title(
                                 if running {
-                                    "Отменить"
+                                    "common.cancel"
                                 } else {
-                                    "Начать тест"
+                                    "speed.start"
                                 },
                                 15.,
                             )

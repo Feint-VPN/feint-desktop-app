@@ -40,19 +40,24 @@ pub(crate) fn view(a: &App) -> View {
                 .h(42.)
                 .w_full()
                 .child(
-                    input("Поиск", "Поиск", owner.search.clone(), false)
-                        .h(42.)
-                        .pl(37.)
-                        .pr(35.)
-                        .on_event(move |e| match e.event {
-                            InputEvent::Focus => {
-                                focus.set(true);
-                            }
-                            InputEvent::Blur => {
-                                focus.set(false);
-                            }
-                            _ => {}
-                        }),
+                    input(
+                        "common.search",
+                        "common.search",
+                        owner.search.clone(),
+                        false,
+                    )
+                    .h(42.)
+                    .pl(37.)
+                    .pr(35.)
+                    .on_event(move |e| match e.event {
+                        InputEvent::Focus => {
+                            focus.set(true);
+                        }
+                        InputEvent::Blur => {
+                            focus.set(false);
+                        }
+                        _ => {}
+                    }),
                 )
                 .child(
                     icon("search", DIM, 18.)
@@ -74,7 +79,7 @@ pub(crate) fn view(a: &App) -> View {
                         .size(30., 30.)
                         .rounded(15.)
                         .bg(rgba(0x0000000c))
-                        .label(crate::i18n::t("Сбросить поиск"))
+                        .label(crate::i18n::t("common.clear_search"))
                         .child(icon("close", INK, 15.))
                         .pointer_events_when(move || !enabled.get().is_empty())
                         .on_click(move || {
@@ -94,7 +99,7 @@ pub(crate) fn view(a: &App) -> View {
     let reset_page = a.page.clone();
     bar = bar.child(
         hit()
-            .label(crate::i18n::t("Только избранные"))
+            .label(crate::i18n::t("servers.favorites_only"))
             .size(42., 42.)
             .rounded(21.)
             .veil()
@@ -121,7 +126,7 @@ pub(crate) fn view(a: &App) -> View {
         );
         bar = bar.child(
             hit()
-                .label(crate::i18n::t("Обновить или отменить обновление"))
+                .label(crate::i18n::t("profiles.refresh_or_cancel"))
                 .size(42., 42.)
                 .rounded(21.)
                 .veil()
@@ -138,7 +143,7 @@ pub(crate) fn view(a: &App) -> View {
     }
     let add = a.clone();
     bar = bar.child(
-        tool("Добавить профиль", "plus")
+        tool("profiles.add", "plus")
             .size(42., 42.)
             .rounded(21.)
             .on_click(move || add.open(Sheet::Import)),
@@ -156,9 +161,9 @@ pub(crate) fn view(a: &App) -> View {
                 list = list.child(
                     caption(
                         if favorites && q.is_empty() {
-                            "В избранном пока нет серверов"
+                            "servers.no_favorites"
                         } else {
-                            "Ничего не найдено"
+                            "common.no_results"
                         },
                         15.,
                         DIM,
@@ -219,7 +224,7 @@ pub(crate) fn view(a: &App) -> View {
                             }
                             latency.with(|v| match v.iter().find(|(idx, _)| *idx == i) {
                                 Some((_, Some(ms))) => crate::network::speed::delay(*ms),
-                                Some((_, None)) => crate::i18n::t("Нет ответа"),
+                                Some((_, None)) => crate::i18n::t("servers.no_response"),
                                 None => String::new(),
                             })
                         },
@@ -274,7 +279,7 @@ pub(crate) fn view(a: &App) -> View {
                     .gap(6.)
                     .items_center()
                     .child(
-                        tool("Предыдущая страница", "left")
+                        tool("common.previous_page", "left")
                             .disabled(page == 0)
                             .on_click(move || {
                                 prev.set(page.saturating_sub(1));
@@ -282,7 +287,7 @@ pub(crate) fn view(a: &App) -> View {
                     )
                     .child(caption(format!("{} / {}", page + 1, last + 1), 13., DIM))
                     .child(
-                        tool("Следующая страница", "arrow")
+                        tool("common.next_page", "arrow")
                             .disabled(page == last)
                             .on_click(move || {
                                 next.set(page + 1);
@@ -303,7 +308,7 @@ pub(crate) fn view(a: &App) -> View {
                     move || batch_state.get(),
                     |state, _| {
                         let name = state.map_or_else(
-                            || "Проверить все".to_string(),
+                            || "servers.test_all".to_string(),
                             |(n, total)| format!("{n} / {total}"),
                         );
                         row()
@@ -339,7 +344,7 @@ fn actions(a: &App, i: usize, starred: bool, local: bool, export: bool) -> View 
         let trigger = menu_control(cx, base_button())
             .size(38., 38.)
             .rounded(19.)
-            .label(crate::i18n::t("Действия с сервером"))
+            .label(crate::i18n::t("servers.actions"))
             .child(icon("more", INK, 22.).pointer_events(false));
         let fav = d.clone();
         let edit = d.clone();
@@ -351,9 +356,9 @@ fn actions(a: &App, i: usize, starred: bool, local: bool, export: bool) -> View 
             .gap(2.)
             .child(flyout.command(
                 if starred {
-                    "Убрать из избранного"
+                    "servers.unfavorite"
                 } else {
-                    "В избранное"
+                    "servers.favorite"
                 },
                 if starred { "favorite" } else { "star" },
                 move || {
@@ -362,25 +367,23 @@ fn actions(a: &App, i: usize, starred: bool, local: bool, export: bool) -> View 
             ))
             .child(flyout.command(
                 if local {
-                    "Изменить"
+                    "common.edit"
                 } else {
-                    "Переименовать"
+                    "common.rename"
                 },
                 "pencil",
                 move || edit.open(Sheet::Server(Some(i))),
             ))
             .child(
                 flyout
-                    .command("Экспорт", "share", move || {
-                        send.open(Sheet::Share(i))
-                    })
+                    .command("common.export", "share", move || send.open(Sheet::Share(i)))
                     .disabled(!export),
             );
         if local {
-            menu = menu.child(flyout.command("Удалить", "trash", move || {
+            menu = menu.child(flyout.command("common.delete", "trash", move || {
                 d.open(Sheet::DeleteServer(i))
             }));
         }
-        flyout.render(cx, &holder, "Сервер", trigger, 224., menu)
+        flyout.render(cx, &holder, "servers.server", trigger, 224., menu)
     })
 }

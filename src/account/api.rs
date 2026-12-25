@@ -7,10 +7,10 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 use zgx::image::ImageData;
 
-pub const EXPIRED: &str = "Сессия истекла. Войдите снова.";
-const INVALID: &str = "Не удалось прочитать данные аккаунта.";
-const REJECTED: &str = "Feint отклонил запрос. Проверьте данные.";
-const NETWORK: &str = "Сервер недоступен. Проверьте подключение к сети.";
+pub const EXPIRED: &str = "account.expired";
+const INVALID: &str = "account.read_failed";
+const REJECTED: &str = "account.rejected";
+const NETWORK: &str = "api.unavailable";
 
 #[derive(Clone)]
 pub struct Session {

@@ -47,13 +47,13 @@ pub fn field(a: &App) -> View {
     let files = all.clone();
     let note = a.note.clone();
     let picker =
-        tool("Выбрать файл .exe", "folder")
+        tool("routing.choose_exe", "folder")
             .size(46., 46.)
             .rounded(23.)
             .on_click(move || {
                 if let Some(path) = rfd::FileDialog::new()
-                    .set_title(crate::i18n::t("Выберите приложение"))
-                    .add_filter("Программа", &["exe"])
+                    .set_title(crate::i18n::t("routing.select_app"))
+                    .add_filter(crate::i18n::t("routing.program"), &["exe"])
                     .pick_file()
                 {
                     if let Some(name) = path.file_name().and_then(|v| v.to_str()).filter(|v| {
@@ -65,7 +65,7 @@ pub fn field(a: &App) -> View {
                                 .insert(name.to_lowercase(), Source::File(path));
                         }
                     } else {
-                        note.set("Выберите файл .exe без запятых в имени.".into());
+                        note.set("routing.invalid_file".into());
                     }
                 }
             });
@@ -106,7 +106,7 @@ pub fn field(a: &App) -> View {
                             .justify_start()
                             .hover(|s| s.bg(rgba(0x0000000c)))
                             .child(cache.view(all.borrow().get(&name).cloned(), 21.))
-                            .child(caption(name.clone(), 14., INK).w(0.).grow().truncate())
+                            .child(raw_text(name.clone(), 14., INK).w(0.).grow().truncate())
                             .child(icon("plus", DIM, 14.))
                             .on_click(move || {
                                 value.insert(&name, &note);

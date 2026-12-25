@@ -12,7 +12,7 @@ use url::Url;
 pub type Result<T> = std::result::Result<T, &'static str>;
 pub(super) const MAX_BYTES: usize = 2 * 1024 * 1024;
 const MAX_ROUTES: usize = 2048;
-pub(crate) const INVALID: &str = "Формат не распознан. Вставьте ссылку Feint или адрес сервера.";
+pub(crate) const INVALID: &str = "import.unknown";
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Route {
@@ -250,7 +250,7 @@ impl Profile {
     fn append(&mut self, raw: &str) -> Result<()> {
         let raw = raw.trim_start_matches('\u{feff}').trim();
         if raw.len() > MAX_BYTES {
-            return Err("Подписка больше 2 МиБ.");
+            return Err("subscription.too_large");
         }
         let decoded;
         let lines = if raw.starts_with(['[', '{']) || raw.contains("://") {
@@ -268,7 +268,7 @@ impl Profile {
         };
         for line in lines.lines().map(str::trim).filter(|s| !s.is_empty()) {
             if self.routes.len() + self.skipped >= MAX_ROUTES {
-                return Err("Слишком много серверов. Максимум 2 048.");
+                return Err("subscription.server_limit");
             }
             match route(line) {
                 Ok(item) => self.routes.push(item),
@@ -293,20 +293,20 @@ pub(crate) fn client() -> Result<Client> {
         .redirect(Policy::none())
         .timeout(Duration::from_secs(12))
         .build()
-        .map_err(|_| "Не удалось запустить HTTPS.")
+        .map_err(|_| "api.https_failed")
 }
 pub(crate) async fn body(response: reqwest::Result<Response>) -> Result<String> {
-    let mut r = response.map_err(|_| "Сервер недоступен. Проверьте подключение к сети.")?;
+    let mut r = response.map_err(|_| "api.unavailable")?;
     match r.status().as_u16() {
         200..=299 => (),
-        401 | 403 => return Err("Доступ запрещён. Проверьте логин, пароль или подписку."),
-        429 => return Err("Слишком много запросов. Попробуйте позже."),
-        _ => return Err("Сервер отклонил запрос. Проверьте подписку."),
+        401 | 403 => return Err("api.denied"),
+        429 => return Err("api.rate_limited"),
+        _ => return Err("api.rejected"),
     }
     let mut buf = Vec::new();
     while let Some(chunk) = r.chunk().await.map_err(|_| INVALID)? {
         if buf.len() + chunk.len() > MAX_BYTES {
-            return Err("Ответ сервера больше 2 МиБ.");
+            return Err("api.too_large");
         }
         buf.extend_from_slice(&chunk);
     }
@@ -314,7 +314,7 @@ pub(crate) async fn body(response: reqwest::Result<Response>) -> Result<String> 
 }
 pub async fn download(urls: Vec<String>) -> Result<Profile> {
     if urls.is_empty() || urls.len() > 8 {
-        return Err("Вставьте одну прямую ссылку на подписку.");
+        return Err("subscription.direct_link");
     }
     let client = client()?;
     let mut p = Profile::default();

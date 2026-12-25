@@ -43,56 +43,46 @@ pub(crate) fn view(a: &App) -> View {
         (
             Scene::Application,
             "desktop",
-            "Приложение",
+            "settings.application",
             if cfg!(windows) {
-                "Запуск, трей и автоподключение"
+                "settings.application_hint"
             } else {
-                "Язык и автоподключение"
+                "settings.general_hint"
             },
         ),
         (
             Scene::Connection,
             "sliders",
-            "Подключение",
+            "connection.title",
             if cfg!(windows) {
-                "VPN, Kill Switch, Proxy и Zapret"
+                "settings.connection_hint"
             } else {
-                "VPN, Proxy и Tailscale"
+                "settings.network_hint"
             },
         ),
         (
             Scene::Routing,
             "route",
-            "Маршрутизация",
-            "Приложения, домены и LAN",
+            "routing.title",
+            "settings.routing_hint",
         ),
         (
             Scene::Components,
             "layers",
-            "Компоненты",
+            "components.title",
             if cfg!(windows) {
-                "Версии и обновления"
+                "settings.components_hint"
             } else {
-                "Версии ядер"
+                "components.bundled"
             },
         ),
-        (
-            Scene::Speed,
-            "pulse",
-            "Тест скорости",
-            "Задержка, загрузка и отдача",
-        ),
-        (
-            Scene::Logs,
-            "logs",
-            "Журнал событий",
-            "Подключения и ошибки",
-        ),
+        (Scene::Speed, "pulse", "speed.title", "settings.speed_hint"),
+        (Scene::Logs, "logs", "logs.title", "settings.logs_hint"),
         (
             Scene::Experiments,
             "settings",
-            "Экспериментальные",
-            "Перезапуск, пинг и адрес API",
+            "settings.experimental",
+            "settings.experimental_hint",
         ),
     ] {
         let d = a.clone();
@@ -102,13 +92,17 @@ pub(crate) fn view(a: &App) -> View {
     list.child(space()).child(
         row()
             .gap(8.)
-            .child(action("Серверы", "folder", false).grow().on_click(move || {
-                if d.settings.borrow().profile.current().is_some() {
-                    d.goto(Scene::Locations)
-                } else {
-                    d.open(Sheet::Import)
-                }
-            }))
-            .child(entry(a, "Импорт", "plus", Sheet::Import, false).grow()),
+            .child(
+                action("servers.title", "folder", false)
+                    .grow()
+                    .on_click(move || {
+                        if d.settings.borrow().profile.current().is_some() {
+                            d.goto(Scene::Locations)
+                        } else {
+                            d.open(Sheet::Import)
+                        }
+                    }),
+            )
+            .child(entry(a, "common.import", "plus", Sheet::Import, false).grow()),
     )
 }

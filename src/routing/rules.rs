@@ -12,7 +12,7 @@ impl Rules {
     pub fn parse(only: bool, domains: &str, apps: &str) -> Result<Self> {
         fn list(raw: &str) -> Result<Vec<String>> {
             if raw.len() > 4096 {
-                return Err("Не больше 4 096 символов в каждом поле.");
+                return Err("routing.fields_limit");
             }
             Ok(raw
                 .split([',', '\n'])
@@ -24,7 +24,7 @@ impl Rules {
         let domains = list(domains)?;
         let apps = list(apps)?;
         if only && domains.is_empty() && apps.is_empty() {
-            return Err("Для режима «Только список» добавьте домен или программу.");
+            return Err("routing.list_empty");
         }
         if domains.iter().any(|d| {
             d.len() > 253
@@ -34,16 +34,16 @@ impl Rules {
                         || !p.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
                 })
         }) {
-            return Err("Укажите домен без протокола и пути, например example.org.");
+            return Err("routing.invalid_domain");
         }
         if apps.iter().any(|s| {
             (cfg!(windows) && !s.to_ascii_lowercase().ends_with(".exe"))
                 || s.contains(['/', '\\', ':', '*', '?'])
         }) {
             return Err(if cfg!(windows) {
-                "Укажите имя файла программы, например firefox.exe."
+                "routing.invalid_app"
             } else {
-                "Укажите имя процесса."
+                "routing.process_required"
             });
         }
         Ok(Self {

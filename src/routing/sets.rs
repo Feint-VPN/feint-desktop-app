@@ -18,7 +18,7 @@ use std::{
     time::Duration,
 };
 const MAX: u64 = 8 * 1024 * 1024;
-const BAD: &str = "Не удалось прочитать набор. Проверьте формат и размер до 8 МБ.";
+const BAD: &str = "rules.invalid";
 const PAGE: usize = 2;
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Set {
@@ -115,7 +115,7 @@ fn source(data: &[u8]) -> Result<Vec<u8>> {
 }
 fn remote(name: &str) -> Result<String> {
     let Some((kind, tag)) = name.split_once(':') else {
-        return Err("Пример набора: geoip:ru или geosite:youtube.");
+        return Err("rules.example");
     };
     if !matches!(kind, "geoip" | "geosite")
         || tag.is_empty()
@@ -210,7 +210,7 @@ fn import(path: Option<PathBuf>, query: String) -> Result<Set> {
         .get(url)
         .send()
         .and_then(|r| r.error_for_status())
-        .map_err(|_| "Набор не найден или сервер недоступен.")?;
+        .map_err(|_| "rules.unavailable")?;
     install(&dir, name, "srs", limited(response)?)
 }
 pub(super) fn button(a: &App) -> View {
@@ -221,7 +221,7 @@ pub(super) fn button(a: &App) -> View {
         .h(44.)
         .px(15.)
         .child(icon("import", INK, 18.))
-        .child(title("Наборы правил", 14.))
+        .child(title("rules.title", 14.))
         .child(space())
         .child(changing(
             move || format!("GeoIP · {}", count.with(Vec::len)),
@@ -252,8 +252,8 @@ pub(crate) fn form(d: &App, cx: &mut Context) -> (View, View) {
                     row()
                         .h(36.)
                         .items_center()
-                        .child(caption(&set.name, 14., INK).w(0.).grow().truncate())
-                        .child(tool("Удалить", "close").on_click(move || {
+                        .child(raw_text(&set.name, 14., INK).w(0.).grow().truncate())
+                        .child(tool("common.delete", "close").on_click(move || {
                             if owner.with(|s| s.get(i).is_some_and(|v| v.hash == id)) {
                                 owner.update(|v| {
                                     v.remove(i);
@@ -266,27 +266,30 @@ pub(crate) fn form(d: &App, cx: &mut Context) -> (View, View) {
             if sets.len() > PAGE {
                 let back = pages.clone();
                 let next = pages.clone();
-                rows = rows.child(
-                    row()
-                        .items_center()
-                        .child(tool("Назад", "left").disabled(at == 0).on_click(move || {
-                            back.set(at.saturating_sub(1));
-                        }))
-                        .child(space())
-                        .child(caption(
-                            format!("{} / {}", at + 1, sets.len().div_ceil(PAGE)),
-                            13.,
-                            DIM,
-                        ))
-                        .child(space())
-                        .child(
-                            tool("Далее", "arrow")
-                                .disabled((at + 1) * PAGE >= sets.len())
-                                .on_click(move || {
-                                    next.set(at + 1);
-                                }),
-                        ),
-                );
+                rows =
+                    rows.child(
+                        row()
+                            .items_center()
+                            .child(tool("common.back", "left").disabled(at == 0).on_click(
+                                move || {
+                                    back.set(at.saturating_sub(1));
+                                },
+                            ))
+                            .child(space())
+                            .child(caption(
+                                format!("{} / {}", at + 1, sets.len().div_ceil(PAGE)),
+                                13.,
+                                DIM,
+                            ))
+                            .child(space())
+                            .child(
+                                tool("common.next", "arrow")
+                                    .disabled((at + 1) * PAGE >= sets.len())
+                                    .on_click(move || {
+                                        next.set(at + 1);
+                                    }),
+                            ),
+                    );
             }
             rows
         },
@@ -300,7 +303,7 @@ pub(crate) fn form(d: &App, cx: &mut Context) -> (View, View) {
             return;
         }
         if desk.rule_sets.with(Vec::len) >= 12 {
-            desk.note.set("Можно добавить до 12 наборов.".into());
+            desk.note.set("rules.limit".into());
             return;
         }
         let path = if file {
@@ -369,17 +372,15 @@ pub(crate) fn form(d: &App, cx: &mut Context) -> (View, View) {
     let panel = column()
         .px(18.)
         .gap(9.)
-        .child(title("Наборы правил", 19.).pt(10.).pb(4.))
-        .child(crate::ui::sheet::copy(
-            "SagerNet · geoip:ru или geosite:youtube. Из файла — SRS, JSON или TXT по строкам.",
-        ))
+        .child(title("rules.title", 19.).pt(10.).pb(4.))
+        .child(crate::ui::sheet::copy("rules.hint"))
         .child(quick)
-        .child(input("Набор", "geoip:ru", query, false))
+        .child(input("rules.set", "geoip:ru", query, false))
         .child(
             row()
                 .gap(8.)
                 .child(
-                    action("Файл", "folder", false)
+                    action("common.file", "folder", false)
                         .grow()
                         .on_click(move || choose(true)),
                 )
@@ -392,9 +393,9 @@ pub(crate) fn form(d: &App, cx: &mut Context) -> (View, View) {
                             move || busy.get(),
                             |busy, _| {
                                 if busy {
-                                    crate::ui::progress::dots("Импорт", false)
+                                    crate::ui::progress::dots("common.import", false)
                                 } else {
-                                    title("Загрузить", 14.)
+                                    title("common.download", 14.)
                                 }
                             },
                         ))
@@ -405,7 +406,7 @@ pub(crate) fn form(d: &App, cx: &mut Context) -> (View, View) {
     let close = d.clone();
     (
         panel,
-        action("Готово", "tick", true).on_click(move || {
+        action("common.done", "tick", true).on_click(move || {
             close.note.set(String::new());
             close.sheet.set(None);
         }),

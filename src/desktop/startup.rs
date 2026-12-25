@@ -11,13 +11,13 @@ use windows_sys::{
 
 const RUN: *const u16 = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
 const NAME: *const u16 = w!("FeintDesktop");
-const ERROR: &str = "Не удалось изменить автозапуск Windows.";
+const ERROR: &str = "startup.failed";
 fn command() -> Result<String> {
     let exe = std::env::current_exe().map_err(|_| ERROR)?;
     let path = exe.to_str().ok_or(ERROR)?;
     let cmd = format!(r#""{path}" --startup"#);
     if cmd.encode_utf16().count() >= 260 {
-        return Err("Путь к Feint слишком длинный для автозапуска.");
+        return Err("startup.path_limit");
     }
     Ok(cmd)
 }
@@ -43,7 +43,7 @@ pub fn enabled() -> Result<bool> {
                 &buffer[..buffer.iter().position(|v| *v == 0).unwrap_or(buffer.len())],
             );
             if value != command()? {
-                return Err("Автозапуск принадлежит другой копии Feint.");
+                return Err("startup.conflict");
             }
             Ok(true)
         }

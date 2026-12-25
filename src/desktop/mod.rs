@@ -1,6 +1,7 @@
 //! Windows preferences, native lifecycle and connection actions.
 #[cfg(windows)]
 pub mod instance;
+mod language;
 #[cfg(windows)]
 pub mod proxy;
 #[cfg(windows)]
@@ -52,7 +53,7 @@ pub fn address(raw: &str) -> crate::profiles::feed::Result<std::net::SocketAddrV
         .parse()
         .ok()
         .filter(valid_address)
-        .ok_or("Укажите локальный адрес и порт, например 127.0.0.1:8080.")
+        .ok_or("proxy.invalid_address")
 }
 pub fn valid_address(v: &std::net::SocketAddrV4) -> bool {
     v.ip().is_loopback() && v.port() != 0
@@ -185,9 +186,9 @@ impl Desk {
         }
         self.busy.set(None);
         self.log(match self.settings.borrow().mode {
-            Mode::Vpn => "VPN подключён",
-            Mode::Proxy => "Proxy запущен",
-            Mode::Zapret => "Zapret запущен",
+            Mode::Vpn => "connection.vpn_started",
+            Mode::Proxy => "connection.proxy_started",
+            Mode::Zapret => "connection.zapret_started",
         });
         self.monitor(epoch).await;
     }
@@ -197,13 +198,13 @@ impl Desk {
         if !self.proxy_active.get() {
             match self.request(Command::Stop).await {
                 Ok(Reply::Stopped) => {
-                    self.log("Соединение закрыто");
+                    self.log("connection.disconnected");
                     self.reset_connection();
                     self.busy.set(None);
                     return true;
                 }
                 Err(message) => self.note.set(message.into()),
-                _ => self.note.set("Не удалось отключиться.".into()),
+                _ => self.note.set("connection.stop_failed".into()),
             };
         }
         self.busy.set(None);
@@ -230,7 +231,7 @@ impl Desk {
             if a.epoch.get() != epoch || a.busy.get().is_some() || !a.online.get() {
                 return;
             }
-            a.log("Переподключение после сна");
+            a.log("connection.wake_reconnect");
             a.epoch.set(epoch + 1);
             a.busy.set(Some(crate::app::Activity::Connect));
             if a.stop_session(epoch + 1).await {
@@ -280,75 +281,71 @@ pub fn view(a: &App, cx: &mut Context) -> View {
     let resume = cx.state(prefs.resume);
 
     let desk = a.clone();
-    let apply = action("Сохранить", "tick", true).w_full().h(44.);
-    let english = cx.state(a.settings.borrow().english);
+    let apply = action("common.save", "tick", true).w_full().h(44.);
+    let locale = cx.state(a.settings.borrow().locale);
     let list = column().grow().w_full().px(14.).pt(5.).gap(7.);
     #[cfg(windows)]
     let list = list
         .child(
-            option("Автозапуск", "При входе в Windows", start.clone())
+            option("settings.startup", "settings.startup_hint", start.clone())
                 .disabled(registered.is_err()),
         )
         .child(option(
-            "Запускать в трее",
-            "Только при автозапуске",
+            "settings.start_in_tray",
+            "settings.start_in_tray_hint",
             hidden.clone(),
         ))
         .child(option(
-            "Сворачивать в трей",
-            "При закрытии окна",
+            "settings.close_to_tray",
+            "settings.close_to_tray_hint",
             tray.clone(),
         ));
     let list = list.child(option(
-        "Автоподключение",
-        "Сохранённый сервер VPN или Proxy",
+        "settings.auto_connect",
+        "settings.auto_connect_hint",
         connect.clone(),
     ));
     #[cfg(windows)]
     let list = list.child(option(
-        "После сна",
-        "Переподключать VPN и Proxy",
+        "settings.after_sleep",
+        "settings.after_sleep_hint",
         resume.clone(),
     ));
-    list.child(option(
-        "Язык · English",
-        "Русский / English",
-        english.clone(),
-    ))
-    .child(space())
-    .child(apply.on_click(move || {
-        if !desk.editable() {
-            return;
-        }
-        #[cfg(windows)]
-        let changed = registered.is_ok_and(|before| before != start.get());
-        #[cfg(windows)]
-        if changed && let Err(e) = startup::set(start.get()) {
-            desk.note.set(e.into());
-            return;
-        }
-        let prefs = Preferences {
-            #[cfg(windows)]
-            hidden: hidden.get(),
-            #[cfg(windows)]
-            to_tray: tray.get(),
-            connect: connect.get(),
-            #[cfg(windows)]
-            resume: resume.get(),
-            ..prefs
-        };
-        if desk.save(|cfg| {
-            cfg.desktop = prefs;
-            cfg.english = english.get();
-        }) {
-            desk.goto(crate::app::Scene::Network);
-        } else {
-            #[cfg(windows)]
-            if changed && startup::set(!start.get()).is_err() {
-                desk.note.set("Проверьте автозапуск в Windows.".into());
+    list.child(language::picker(a, cx, locale.clone()))
+        .child(space())
+        .child(apply.on_click(move || {
+            if !desk.editable() {
+                return;
             }
-        }
-    }))
+            #[cfg(windows)]
+            let changed = registered.is_ok_and(|before| before != start.get());
+            #[cfg(windows)]
+            if changed && let Err(e) = startup::set(start.get()) {
+                desk.note.set(e.into());
+                return;
+            }
+            let prefs = Preferences {
+                #[cfg(windows)]
+                hidden: hidden.get(),
+                #[cfg(windows)]
+                to_tray: tray.get(),
+                connect: connect.get(),
+                #[cfg(windows)]
+                resume: resume.get(),
+                ..prefs
+            };
+            if desk.save(|cfg| {
+                cfg.desktop = prefs;
+                cfg.locale = locale.get();
+            }) {
+                desk.goto(crate::app::Scene::Network);
+            } else {
+                #[cfg(windows)]
+                if changed && startup::set(!start.get()).is_err() {
+                    desk.note.set("settings.startup_error".into());
+                }
+            }
+        }))
 }
 
 pub fn connection(a: &App, cx: &mut Context) -> View {
@@ -363,10 +360,10 @@ pub fn connection(a: &App, cx: &mut Context) -> View {
     let zap = zapret::Draft::new(cx, cfg.zapret);
     let mut group = column().gap(6.);
     for (mode, label, hint) in [
-        (Mode::Vpn, "VPN", "Системный туннель"),
-        (Mode::Proxy, "Proxy", "HTTP и SOCKS5"),
+        (Mode::Vpn, "VPN", "mode.tunnel"),
+        (Mode::Proxy, "Proxy", "mode.protocols"),
         #[cfg(windows)]
-        (Mode::Zapret, "Zapret", "Прямое соединение"),
+        (Mode::Zapret, "Zapret", "mode.direct"),
     ] {
         let selected = selected_mode.clone();
         let pick = selected.clone();
@@ -409,49 +406,44 @@ pub fn connection(a: &App, cx: &mut Context) -> View {
                 Mode::Vpn => section.child(tail_button(tail.clone(), enabled)),
                 #[cfg(windows)]
                 Mode::Vpn => {
-                    let section = section.child(option(
-                        "Kill Switch",
-                        "Блокировать сеть при обрыве VPN",
-                        protected.clone(),
-                    ));
+                    let section =
+                        section.child(option("Kill Switch", "guard.summary", protected.clone()));
                     let read = protected.clone();
                     let owner = tail.clone();
                     section.child(morph(
                         move || read.get(),
                         move |strict, _| {
-                            if !strict {return tail_button(owner.clone(),enabled);}
-                            let hint=concat!(
-                                "Действует после подключения до отключения VPN или выхода из Feint. ",
-                                "Исключения, LAN, Tailscale и переподключение после сна на это время отключены."
-                            );
-                            caption(hint,13.,DIM).line_height(18.).text_wrap(true).px(8.)
-                        }
+                            if !strict {
+                                return tail_button(owner.clone(), enabled);
+                            }
+                            let hint = "guard.description";
+                            caption(hint, 13., DIM)
+                                .line_height(18.)
+                                .text_wrap(true)
+                                .px(8.)
+                        },
                     ))
                 }
                 Mode::Proxy => {
-                    let section = section.child(title("Адрес Proxy", 14.).pl(6.)).child(input(
-                        "Адрес Proxy",
-                        "127.0.0.1:32187",
-                        address_text.clone(),
-                        false,
-                    ));
+                    let section = section
+                        .child(title("proxy.address", 14.).pl(6.))
+                        .child(input(
+                            "proxy.address",
+                            "127.0.0.1:32187",
+                            address_text.clone(),
+                            false,
+                        ));
                     #[cfg(windows)]
                     let section = section.child(option(
-                        "Системный прокси",
-                        "Для приложений с настройками Windows",
+                        "proxy.system",
+                        "proxy.system_hint",
                         os_proxy.clone(),
                     ));
                     section.child(tail_button(tail.clone(), enabled))
                 }
-                Mode::Zapret => section.child(options.view()).child(
-                    caption(
-                        "Без VPN. Сайты видят ваш IP. Для запуска нужны права администратора.",
-                        13.,
-                        DIM,
-                    )
-                    .text_wrap(true)
-                    .px(8.),
-                ),
+                Mode::Zapret => section
+                    .child(options.view())
+                    .child(caption("zapret.warning", 13., DIM).text_wrap(true).px(8.)),
             }
         },
     );
@@ -463,42 +455,46 @@ pub fn connection(a: &App, cx: &mut Context) -> View {
         .child(tile().p(5.).child(group))
         .child(details)
         .child(space())
-        .child(action("Сохранить", "tick", true).h(44.).on_click(move || {
-            let mode = selected_mode.get();
-            let options = zap.read();
-            if mode == Mode::Zapret
-                && let Err(e) = options.args()
-            {
-                desk.note.set(e.into());
-                return;
-            }
-            let proxy = if mode == Mode::Proxy {
-                match address(&value.get()) {
-                    Ok(addr) => Some(addr),
-                    Err(e) => {
+        .child(
+            action("common.save", "tick", true)
+                .h(44.)
+                .on_click(move || {
+                    let mode = selected_mode.get();
+                    let options = zap.read();
+                    if mode == Mode::Zapret
+                        && let Err(e) = options.args()
+                    {
                         desk.note.set(e.into());
                         return;
                     }
-                }
-            } else {
-                None
-            };
-            if desk.save(|s| {
-                s.mode = mode;
-                if mode == Mode::Vpn {
-                    s.kill_switch = kill.get();
-                }
-                if mode == Mode::Zapret {
-                    s.zapret = options;
-                }
-                if let Some(addr) = proxy {
-                    s.desktop.system_proxy = system.get();
-                    s.desktop.address = addr;
-                }
-            }) {
-                desk.goto(crate::app::Scene::Network);
-            }
-        }))
+                    let proxy = if mode == Mode::Proxy {
+                        match address(&value.get()) {
+                            Ok(addr) => Some(addr),
+                            Err(e) => {
+                                desk.note.set(e.into());
+                                return;
+                            }
+                        }
+                    } else {
+                        None
+                    };
+                    if desk.save(|s| {
+                        s.mode = mode;
+                        if mode == Mode::Vpn {
+                            s.kill_switch = kill.get();
+                        }
+                        if mode == Mode::Zapret {
+                            s.zapret = options;
+                        }
+                        if let Some(addr) = proxy {
+                            s.desktop.system_proxy = system.get();
+                            s.desktop.address = addr;
+                        }
+                    }) {
+                        desk.goto(crate::app::Scene::Network);
+                    }
+                }),
+        )
 }
 fn tail_button(tail: App, enabled: bool) -> View {
     hit()
@@ -510,9 +506,9 @@ fn tail_button(tail: App, enabled: bool) -> View {
         .child(space())
         .child(caption(
             if enabled {
-                "Настроено"
+                "common.configured"
             } else {
-                "Выкл."
+                "common.disabled"
             },
             13.,
             DIM,
