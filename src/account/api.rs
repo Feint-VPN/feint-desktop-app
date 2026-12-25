@@ -57,6 +57,16 @@ pub struct Member {
     pub traffic: Option<u64>,
     pub urls: Option<Vec<String>>,
 }
+pub enum Credentials {
+    Password {
+        user: String,
+        password: String,
+    },
+    Telegram {
+        confirmation_id: String,
+        code: String,
+    },
+}
 pub enum Change {
     Read,
     Sync,
@@ -76,18 +86,63 @@ impl Session {
     fn url(&self, path: &str) -> String {
         format!("{}{path}", self.base)
     }
-    pub async fn login(&self, user: String, password: String) -> Result<()> {
-        body(
-            self.client
-                .post(self.url("/auth"))
-                .json(&json!({
-                    "type":"user","username":user.trim(),"password":password
-                }))
-                .send()
-                .await,
-        )
-        .await
-        .map(|_| ())
+    pub async fn request_code(&self, phone: &str) -> Result<String> {
+        #[derive(Deserialize)]
+        struct Challenge {
+            confirmation_id: String,
+        }
+        let response = self
+            .client
+            .post(self.url("/auth/phone"))
+            .json(&json!({"phone": phone}))
+            .send()
+            .await
+            .map_err(|_| NETWORK)?;
+        match response.status().as_u16() {
+            201 => {
+                let text = body(Ok(response)).await?;
+                let challenge: Challenge = serde_json::from_str(&text).map_err(|_| INVALID)?;
+                uuid::Uuid::parse_str(&challenge.confirmation_id).map_err(|_| INVALID)?;
+                Ok(challenge.confirmation_id)
+            }
+            422 => Err("login.invalid_phone"),
+            429 => Err("api.rate_limited"),
+            _ => Err("login.send_failed"),
+        }
+    }
+
+    pub async fn login(&self, credentials: Credentials) -> Result<()> {
+        match credentials {
+            Credentials::Password { user, password } => body(
+                self.client
+                    .post(self.url("/auth"))
+                    .json(&json!({"type":"user","username":user.trim(),"password":password}))
+                    .send()
+                    .await,
+            )
+            .await
+            .map(|_| ()),
+            Credentials::Telegram {
+                confirmation_id,
+                code,
+            } => {
+                let response = self
+                    .client
+                    .post(self.url("/auth/phone/confirm"))
+                    .json(&json!({"confirmation_id":confirmation_id, "code":code}))
+                    .send()
+                    .await
+                    .map_err(|_| NETWORK)?;
+                match response.status().as_u16() {
+                    204 => Ok(()),
+                    400 | 401 => Err("login.invalid_code"),
+                    404 | 410 => Err("login.code_expired"),
+                    422 => Err("login.no_account"),
+                    429 => Err("api.rate_limited"),
+                    _ => Err(NETWORK),
+                }
+            }
+        }
     }
     pub async fn revoke(&self) {
         let _ = self.client.post(self.url("/auth/revoke")).send().await;
@@ -218,6 +273,11 @@ mod tests {
 #[cfg(test)]
 #[test]
 fn login_refresh_edit_and_logout() {
+    check_login(false);
+    check_login(true);
+}
+#[cfg(test)]
+fn check_login(telegram: bool) {
     use std::{
         io::{BufRead, BufReader, Read, Write},
         net::TcpListener,
@@ -227,7 +287,7 @@ fn login_refresh_edit_and_logout() {
     let base = format!("http://{}/userapi/v1", server.local_addr().unwrap());
     let fixture = std::thread::spawn(move || {
         let me = r#"{"nickname":"V","frozen":false,"blocked":false,"status":{"reason":"active"}}"#;
-        for (request, status, cookies, data) in [
+        let mut steps = vec![
             (
                 "POST /auth",
                 204,
@@ -258,7 +318,21 @@ fn login_refresh_edit_and_logout() {
             ),
             ("GET /me/subscriptions", 200, "", "[]"),
             ("POST /auth/revoke", 204, "", ""),
-        ] {
+        ];
+        if telegram {
+            steps[0].0 = "POST /auth/phone/confirm";
+            steps.insert(0, ("POST /auth/phone/confirm", 400, "", ""));
+            steps.insert(
+                0,
+                (
+                    "POST /auth/phone",
+                    201,
+                    "",
+                    r#"{"confirmation_id":"529af80b-2e78-44db-ac33-a3667890ecbf"}"#,
+                ),
+            );
+        }
+        for (i, (request, status, cookies, data)) in steps.into_iter().enumerate() {
             let (mut sock, _) = server.accept().unwrap();
             sock.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
             let mut reader = BufReader::new(&sock);
@@ -277,7 +351,7 @@ fn login_refresh_edit_and_logout() {
             }
             assert_eq!(
                 headers.contains("refresh_token=fixture"),
-                path.starts_with("/auth/")
+                matches!(path, "/auth/refresh" | "/auth/revoke")
             );
             if path.starts_with("/me") && status == 200 {
                 assert!(headers.contains("access_token=renewed"));
@@ -290,6 +364,19 @@ fn login_refresh_edit_and_logout() {
                 .unwrap();
             let mut body = vec![0; n];
             reader.read_exact(&mut body).unwrap();
+            if path == "/auth/phone" {
+                assert_eq!(
+                    serde_json::from_slice::<Value>(&body).unwrap(),
+                    json!({"phone":"+12025550123"})
+                );
+            }
+            if path == "/auth/phone/confirm" {
+                let code = if i == 1 { "000000" } else { "001234" };
+                assert_eq!(
+                    serde_json::from_slice::<Value>(&body).unwrap(),
+                    json!({"confirmation_id":"529af80b-2e78-44db-ac33-a3667890ecbf","code":code})
+                );
+            }
             if method == "PATCH" {
                 assert_eq!(
                     serde_json::from_slice::<Value>(&body).unwrap(),
@@ -309,7 +396,25 @@ fn login_refresh_edit_and_logout() {
             .unwrap(),
     };
     crate::profiles::load::run(async {
-        session.login("demo".into(), "test-only".into()).await?;
+        if telegram {
+            let id = session.request_code("+12025550123").await?;
+            let credentials = |code: &str| Credentials::Telegram {
+                confirmation_id: id.clone(),
+                code: code.into(),
+            };
+            assert_eq!(
+                session.login(credentials("000000")).await,
+                Err("login.invalid_code")
+            );
+            session.login(credentials("001234")).await?;
+        } else {
+            session
+                .login(Credentials::Password {
+                    user: "demo".into(),
+                    password: "test-only".into(),
+                })
+                .await?;
+        }
         let account = session
             .update(Change::Identity(json!({"nickname":"V"})))
             .await?;

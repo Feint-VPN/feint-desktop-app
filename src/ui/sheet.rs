@@ -38,6 +38,10 @@ fn glass_settles_without_distorting_the_form() {
 }
 
 fn dismiss_sheet(a: &App) {
+    if a.sheet.get() == Some(Sheet::Account) && a.loading.get() == Some(crate::app::Activity::Login)
+    {
+        a.cancel_load();
+    }
     if a.sheet.get().is_some() {
         a.sheet.set(None);
         a.note.set(String::new());
