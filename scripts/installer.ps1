@@ -53,7 +53,7 @@ try {
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
   <Product Id="*" Name="Feint" Language="1033" Version="$version" Manufacturer="Feint" UpgradeCode="{550FD55B-4734-4BBA-8CC5-7ED53BA5AF55}">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" InstallPrivileges="limited" Platform="x64"/>
-    <MajorUpgrade DowngradeErrorMessage="A newer Feint version is installed."/>
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer Feint version is installed."/>
     <MediaTemplate EmbedCab="yes" CompressionLevel="medium"/>
     <Icon Id="FeintIcon.ico" SourceFile="$([Security.SecurityElement]::Escape($ico.FullName))"/>
     <Property Id="ARPPRODUCTICON" Value="FeintIcon.ico"/>

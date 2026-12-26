@@ -1,6 +1,5 @@
 //! Keep blocking work and the lifetime of the running cores on one thread.
 use super::Desk;
-#[cfg(windows)]
 use crate::connection::zapret;
 use crate::{
     connection::engine::Session,
@@ -23,7 +22,6 @@ pub(crate) enum Reply {
 pub(super) type Request = (Command, oneshot::Sender<Result<Reply>>);
 enum Running {
     Tunnel(Box<Session>),
-    #[cfg(windows)]
     Local(zapret::Session),
 }
 fn execute(c: Command, session: &mut Option<Running>) -> Result<Reply> {
@@ -33,9 +31,6 @@ fn execute(c: Command, session: &mut Option<Running>) -> Result<Reply> {
                 return Err("connection.stop_first");
             }
             let (active, port, speed) = match s.mode {
-                #[cfg(unix)]
-                Mode::Zapret => return Err("settings.windows_only"),
-                #[cfg(windows)]
                 Mode::Zapret => (
                     Running::Local(zapret::Session::start(s.zapret)?),
                     None,
@@ -43,6 +38,10 @@ fn execute(c: Command, session: &mut Option<Running>) -> Result<Reply> {
                 ),
                 Mode::Vpn | Mode::Proxy => {
                     let tunnel = Session::start(&s, false)?;
+                    #[cfg(unix)]
+                    if tunnel.managed_proxy {
+                        crate::desktop::proxy::enable(s.desktop.address)?;
+                    }
                     let (port, speed) = (tunnel.ip_port, tunnel.speed_port);
                     (Running::Tunnel(Box::new(tunnel)), port, speed)
                 }
@@ -51,13 +50,16 @@ fn execute(c: Command, session: &mut Option<Running>) -> Result<Reply> {
             Ok(Reply::Started(port, speed))
         }
         Command::Stop => {
+            #[cfg(unix)]
+            if matches!(session, Some(Running::Tunnel(t)) if t.managed_proxy) {
+                crate::desktop::proxy::recover()?;
+            }
             *session = None;
             Ok(Reply::Stopped)
         }
         Command::Tick => {
             if let Some(active) = session {
                 match active {
-                    #[cfg(windows)]
                     Running::Local(local) => {
                         if local.alive() {
                             return Ok(Reply::Stats(local.elapsed(), None));
@@ -73,7 +75,13 @@ fn execute(c: Command, session: &mut Option<Running>) -> Result<Reply> {
                     }
                 }
             }
+            #[cfg(unix)]
+            let restore = matches!(session, Some(Running::Tunnel(t)) if t.managed_proxy);
             *session = None;
+            #[cfg(unix)]
+            if restore {
+                crate::desktop::proxy::recover()?;
+            }
             Err("connection.lost")
         }
     }

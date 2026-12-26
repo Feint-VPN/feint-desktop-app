@@ -10,15 +10,24 @@ mod profiles;
 mod routing;
 mod settings;
 mod ui;
+mod updater;
 use zgx_desktop::{Application, WindowOptions};
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    #[cfg(target_os = "linux")]
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--tunnel-worker")) {
+        return connection::linux::worker().map_err(Into::into);
+    }
+    #[cfg(target_os = "macos")]
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--tunnel-worker")) {
+        let id = std::env::args().nth(2).ok_or("missing session")?;
+        return connection::mac::worker(&id).map_err(Into::into);
+    }
     #[cfg(unix)]
     let _owner = desktop::unix::acquire()?;
     #[cfg(windows)]
     let Some(_owner) = desktop::instance::acquire()? else {
         return Ok(());
     };
-    #[cfg(windows)]
     let recovery = desktop::proxy::recover();
     // On Windows the retained DXGI buffers in zgx 0.4.1 can expose a
     // partially painted window during a shader animation. Present the
@@ -65,12 +74,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             #[cfg(windows)]
             app::window::compact(cx);
             let desk = app::Desk::new(cx);
-            #[cfg(windows)]
             if let Err(e) = recovery {
                 desk.note.set(e.into());
             }
             desktop::tray::bind(cx, &desk);
             app::Desk::schedule(&desk);
+            updater::schedule(&desk);
             if desk.incoming.borrow().is_some() {
                 desk.open(app::Sheet::Import);
             }

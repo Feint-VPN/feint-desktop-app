@@ -1,12 +1,9 @@
-#[cfg(windows)]
-mod icons;
-#[cfg(unix)]
-#[path = "unix.rs"]
 mod icons;
 #[cfg(windows)]
 mod programs;
 #[cfg(unix)]
-use icons as programs;
+#[path = "unix.rs"]
+mod programs;
 mod tokens;
 pub use tokens::Tokens;
 mod rules;

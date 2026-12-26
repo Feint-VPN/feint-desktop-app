@@ -19,11 +19,17 @@ You can switch modes from the home screen.
 | --- | --- | --- |
 | **VPN** | A system tunnel sends traffic through the selected server, subject to your routing rules. | You want to cover the whole device or route specific apps. |
 | **Proxy** | Feint listens locally for HTTP and SOCKS5 connections. Only apps using the proxy go through the server. | You want to connect a browser or another app individually. |
-| **Zapret** · Windows | Web traffic connects directly. Sites see your public IP. | You want a direct connection without a VPN server. |
+| **Zapret** | Web traffic connects directly. Sites see your public IP. | You want a direct connection without a VPN server. |
 
-Windows requires administrator rights for VPN and Zapret. On macOS and Linux,
-start with Proxy. VPN support there is experimental and needs permission to
-create a tunnel and change routes.
+On Windows, VPN and Zapret require administrator rights. On Linux and macOS,
+VPN is experimental. Install the system package, launch Feint as a regular
+user and approve the network permission prompt when connecting.
+
+Zapret uses WinDivert on Windows. On Linux and macOS, set your app's SOCKS5
+proxy to `127.0.0.1:32188` and choose protocols in **Zapret settings**.
+
+- **HTTP and HTTPS** use [tpws](https://github.com/bol-van/zapret/blob/master/docs/readme.en.md). Install it in `/usr/bin`, `/usr/local/bin`, `/opt/homebrew/bin` or `/opt/zapret/binaries/my`.
+- **UDP** is optional. Apps must support SOCKS5 UDP ASSOCIATE. The bundled sing-box sends datagrams, including QUIC, directly with your public IP and no DPI processing. You can use UDP alone without tpws.
 
 ## 📦 Install
 
@@ -31,12 +37,26 @@ Choose a package from [Releases](https://github.com/Feint-VPN/feint-desktop-app/
 For portable builds, extract the entire archive before opening Feint.
 
 - **Windows x64** — Run the MSI or open `Feint.exe` from the ZIP. Preview builds are unsigned.
-- **macOS** — Choose `arm64` for Apple silicon or `x64` for Intel. Move `Feint.app` to Applications. Previews are not notarized.
+- **macOS** — Choose `arm64` for Apple silicon or `x64` for Intel. For VPN, run the PKG and keep `Feint.app` in `/Applications`. It installs the network helpers under `/Library/PrivilegedHelperTools`. For Proxy, drag the app from the DMG to Applications. Previews are not notarized.
 
 ### Linux x64
 
 Use an x86-64 desktop with D-Bus and an unlocked Secret Service keyring, such as GNOME Keyring.
-Download `Feint-Linux-x64.tar.gz` and `SHA256SUMS` from the same release.
+For VPN you also need systemd, polkit with a desktop authentication agent and
+access to TUN. Install the package for your distribution from the download folder.
+
+```sh
+# Ubuntu
+sudo apt install ./Feint-Linux-x64.deb
+
+# Fedora
+sudo dnf install ./Feint-Linux-x64.rpm
+```
+
+Open Feint from the application menu. The VPN worker runs in a temporary
+systemd unit with network administration privileges. Kill Switch uses nftables.
+
+For portable Proxy mode, download `Feint-Linux-x64.tar.gz` and `SHA256SUMS` from the same release.
 Open a terminal in the download folder and run as your regular user.
 
 ```sh
@@ -47,13 +67,27 @@ grep '  Feint-Linux-x64\.tar\.gz$' SHA256SUMS | sha256sum -c - &&
 ```
 
 Launch again with `~/.local/opt/Feint/Feint`. Keep the `runtime` folder next to the executable.
-To update, quit Feint and repeat the steps with the new files. Profiles are stored separately.
+On Linux and macOS, update both engines by installing the new Feint package
+after quitting the app. Profiles are stored separately. On Linux, closing to
+the tray requires a desktop with a StatusNotifier host.
+
+### App updates
+
+Starting with v0.1.1-preview.1, **Settings → App updates** checks GitHub on launch and
+every six hours. Preview builds follow both preview and stable releases. Turn off
+**Auto-download** to check manually. Feint verifies the package size and SHA-256
+before offering installation. Disconnect, then choose **Quit and install**.
+
+Windows opens the MSI and macOS opens the PKG, even from a portable copy.
+Installed Linux builds open the DEB or RPM with your desktop's package manager.
+For portable Linux, open the downloaded archive, quit Feint and extract it over
+your previous copy. Older previews need one manual upgrade to get the updater.
 
 ## 🚀 First connection
 
 1. **Get a profile.** Click the account icon at the bottom left to sign in, or open **Settings → Import** and paste a subscription or server link.
 2. **Choose a server.** Click the server name on the home screen to open the list. Use search or the star filter to find a favorite.
-3. **Choose a mode** and press **Connect**. In Proxy mode, use `127.0.0.1:32187` in your app unless you changed the proxy address. Windows users can enable **System proxy** under **Settings → Connection**.
+3. **Choose a mode** and press **Connect**. In Proxy mode, use `127.0.0.1:32187` in your app unless you changed the proxy address. **Settings → Connection → System proxy** works with Windows, GNOME and the active macOS network service. For authenticated proxies or unsupported desktops, set the address in your app.
 4. **Check the connection.** Click **IP** to reveal the public address for the selected route. Press **Disconnect** when finished.
 
 To change the language, open **Settings → Application → Language**, choose
@@ -93,7 +127,18 @@ open **Rule sets** and import a GeoSite or GeoIP list, such as `geosite:youtube`
 or `geoip:de`. You can also import SRS, JSON or plain text files.
 
 - **Tailscale** — Enable it under **Settings → Connection**, connect via VPN or Proxy and choose **Sign in with browser** to reach your private devices.
-- **Kill Switch** · Windows — Enable it under **Settings → Connection → VPN** to block traffic if an active tunnel drops. While active, it overrides routing exclusions, direct LAN access and Tailscale. Disconnecting or quitting Feint ends protection.
+
+### Kill Switch
+
+Enable it under **Settings → Connection → VPN**. While active, Feint disables
+routing exclusions, direct LAN access, Tailscale and wake reconnect. Disconnecting
+or quitting ends protection.
+
+- **Windows** uses Windows Filtering Platform.
+- **Linux** uses a temporary nftables table. If the supervisor dies, its block expires within 60 seconds.
+- **macOS** requires PF already enabled with `anchor "feint/*"` as the first filter rule. Feint manages only its own child anchor. Existing connections may stay open.
+
+Linux and macOS filtering is experimental. Verify it in an isolated environment before relying on it.
 
 ## 📡 Diagnostics
 

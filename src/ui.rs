@@ -57,6 +57,7 @@ fn header(a: &App, window: zgx_desktop::WindowHandle) -> View {
                 let name = match page {
                     Scene::Member => "account.title",
                     Scene::Locations => "servers.title",
+                    Scene::Updates => "app_update.title",
                     Scene::Components => "components.title",
                     Scene::Experiments => "experiments.title",
                     Scene::Speed => "speed.title",
@@ -75,6 +76,7 @@ fn header(a: &App, window: zgx_desktop::WindowHandle) -> View {
                             Scene::Routing
                                 | Scene::Application
                                 | Scene::Connection
+                                | Scene::Updates
                                 | Scene::Components
                                 | Scene::Experiments
                                 | Scene::Speed
@@ -96,7 +98,6 @@ fn header(a: &App, window: zgx_desktop::WindowHandle) -> View {
         },
     );
     bar = bar.child(left);
-    #[cfg(windows)]
     let close = a.clone();
     let watch = a.clone();
     let owner = a.clone();
@@ -137,7 +138,6 @@ fn header(a: &App, window: zgx_desktop::WindowHandle) -> View {
         .child(loading)
         .child(tool("window.minimize", "minus").on_click(minimize))
         .child(tool("common.close", "close").on_click(move || {
-            #[cfg(windows)]
             if crate::desktop::tray::hide_on_close(&close) {
                 return;
             }

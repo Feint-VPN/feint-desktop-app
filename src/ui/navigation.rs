@@ -12,6 +12,7 @@ fn depth(page: Scene) -> usize {
         Scene::Application
         | Scene::Routing
         | Scene::Connection
+        | Scene::Updates
         | Scene::Components
         | Scene::Speed
         | Scene::Experiments
@@ -23,6 +24,7 @@ fn page_view(a: &App, page: Scene, cx: &mut Context) -> View {
         Scene::Member => crate::account::view(a),
         Scene::Overview => connection::view(a, cx),
         Scene::Locations => locations::view(a),
+        Scene::Updates => crate::updater::view(a, cx),
         Scene::Components => network::components::view(a),
         Scene::Speed => network::speed::view(a),
         Scene::Experiments => network::experimental::view(a, cx),

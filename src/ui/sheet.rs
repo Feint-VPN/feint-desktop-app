@@ -348,9 +348,6 @@ fn sheet_form(d: &App, kind: Sheet, cx: &mut Context, handle: View) -> View {
             leading = button;
             (pages, submit)
         }
-        #[cfg(unix)]
-        Sheet::Zapret => unreachable!("Windows-only sheet"),
-        #[cfg(windows)]
         Sheet::Zapret => crate::connection::zapret::details(d, cx),
         Sheet::Tail => network::tail::form(d, cx),
         Sheet::RuleSets => crate::routing::sets::form(d, cx),

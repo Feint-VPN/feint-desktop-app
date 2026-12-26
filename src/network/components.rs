@@ -1,11 +1,18 @@
+#[cfg(unix)]
+#[path = "bundled.rs"]
+mod bundled;
 use crate::{
     app::{App, Desk},
     connection::engine,
     profiles::feed::Result,
     ui::prelude::*,
 };
+#[cfg(unix)]
+use bundled::release;
 use futures_util::future::{AbortHandle, Abortable};
+#[cfg(windows)]
 use sha2::{Digest, Sha256};
+#[cfg(windows)]
 use std::{
     fs,
     io::{Cursor, Read, Write},
@@ -17,6 +24,7 @@ struct Core {
     repo: &'static str,
     exe: &'static str,
     bundled: &'static str,
+    #[cfg(windows)]
     digest: &'static str,
 }
 const CORES: [Core; 3] = [
@@ -25,6 +33,7 @@ const CORES: [Core; 3] = [
         repo: "SagerNet/sing-box",
         exe: "sing-box",
         bundled: "1.14.11",
+        #[cfg(windows)]
         digest: "221a7ecb4e3caa723f77976ed4e085d625f54d776d1425492aeef4a90cb814d6",
     },
     Core {
@@ -32,18 +41,21 @@ const CORES: [Core; 3] = [
         repo: "XTLS/Xray-core",
         exe: "xray",
         bundled: "26.12.22",
+        #[cfg(windows)]
         digest: "ae822a90c80378365c4656b6606b3f226d36aa7cd4c1255c37fb8f031fcab3eb",
     },
     Core {
         name: "Zapret",
         repo: "bol-van/zapret",
-        exe: "winws",
+        exe: if cfg!(windows) { "winws" } else { "tpws" },
         bundled: "72.12",
+        #[cfg(windows)]
         digest: "2da71e80878dc270ac83f5893ecbb841f9752a57f1da8ff9325636b4346bc632",
     },
 ];
 const BAD: &str = "update.invalid_release";
 const FETCH: &str = "update.unavailable";
+#[cfg(windows)]
 const SAVE: &str = "update.replace_failed";
 fn number(s: &str) -> Option<Vec<u32>> {
     if s.is_empty() || s.len() > 32 {
@@ -51,6 +63,7 @@ fn number(s: &str) -> Option<Vec<u32>> {
     }
     s.split('.').map(|v| v.parse().ok()).collect()
 }
+#[cfg(windows)]
 impl Core {
     fn path(&self) -> PathBuf {
         if self.exe == "winws" {
@@ -110,6 +123,7 @@ async fn download(client: &reqwest::Client, url: String, limit: usize) -> Result
     }
     Ok(data)
 }
+#[cfg(windows)]
 fn unpack(data: Vec<u8>, digest: &str, entry: &str) -> Result<Vec<u8>> {
     if format!("sha256:{:x}", Sha256::digest(&data)) != digest {
         return Err("update.checksum");
@@ -128,16 +142,19 @@ fn unpack(data: Vec<u8>, digest: &str, entry: &str) -> Result<Vec<u8>> {
     }
     Ok(bytes)
 }
+#[cfg(windows)]
 struct Staged {
     path: PathBuf,
     version: String,
 }
+#[cfg(windows)]
 impl Drop for Staged {
     fn drop(&mut self) {
         let _ = fs::remove_file(&self.path);
         let _ = fs::remove_file(self.info());
     }
 }
+#[cfg(windows)]
 impl Staged {
     fn install(&self, core: &Core) -> Result<()> {
         let file = core.path();
@@ -152,6 +169,7 @@ impl Staged {
 enum Update {
     Current,
     Manual(String),
+    #[cfg(windows)]
     Ready(Staged),
 }
 async fn prepare(core: &Core, current: &str) -> Result<Update> {
@@ -177,46 +195,53 @@ async fn prepare(core: &Core, current: &str) -> Result<Update> {
     if number(current).is_some_and(|v| v >= next) {
         return Ok(Update::Current);
     }
+    #[cfg(windows)]
     if core.exe == "winws" {
         return Ok(Update::Manual(version.into()));
     }
-    if next < number(core.bundled).ok_or(BAD)? {
-        return Err(BAD);
+    #[cfg(unix)]
+    return Ok(Update::Manual(version.into()));
+    #[cfg(windows)]
+    {
+        if next < number(core.bundled).ok_or(BAD)? {
+            return Err(BAD);
+        }
+        let (name, entry) = core.archive(version);
+        let digest = release["assets"]
+            .as_array()
+            .and_then(|assets| assets.iter().find(|f| f["name"] == name))
+            .and_then(|f| f["digest"].as_str())
+            .filter(|v| v.starts_with("sha256:"))
+            .ok_or(BAD)?;
+        let data = download(
+            &client,
+            format!("https://github.com/{repo}/releases/download/v{version}/{name}"),
+            64 << 20,
+        )
+        .await?;
+        let binary = unpack(data, digest, &entry)?;
+        let staged = Staged {
+            path: core
+                .path()
+                .with_extension(format!("{}.tmp", uuid::Uuid::new_v4())),
+            version: version.into(),
+        };
+        let write = |path: PathBuf, bytes: &[u8]| -> Result<()> {
+            let mut file = fs::File::create_new(path).map_err(|_| SAVE)?;
+            file.write_all(bytes)
+                .and_then(|_| file.sync_all())
+                .map_err(|_| SAVE)
+        };
+        write(staged.path.clone(), &binary)?;
+        write(
+            staged.info(),
+            format!("{version} {:x}", Sha256::digest(&binary)).as_bytes(),
+        )?;
+        Ok(Update::Ready(staged))
     }
-    let (name, entry) = core.archive(version);
-    let digest = release["assets"]
-        .as_array()
-        .and_then(|assets| assets.iter().find(|f| f["name"] == name))
-        .and_then(|f| f["digest"].as_str())
-        .filter(|v| v.starts_with("sha256:"))
-        .ok_or(BAD)?;
-    let data = download(
-        &client,
-        format!("https://github.com/{repo}/releases/download/v{version}/{name}"),
-        64 << 20,
-    )
-    .await?;
-    let binary = unpack(data, digest, &entry)?;
-    let staged = Staged {
-        path: core
-            .path()
-            .with_extension(format!("{}.tmp", uuid::Uuid::new_v4())),
-        version: version.into(),
-    };
-    let write = |path: PathBuf, bytes: &[u8]| -> Result<()> {
-        let mut file = fs::File::create_new(path).map_err(|_| SAVE)?;
-        file.write_all(bytes)
-            .and_then(|_| file.sync_all())
-            .map_err(|_| SAVE)
-    };
-    write(staged.path.clone(), &binary)?;
-    write(
-        staged.info(),
-        format!("{version} {:x}", Sha256::digest(&binary)).as_bytes(),
-    )?;
-    Ok(Update::Ready(staged))
 }
 
+#[cfg(windows)]
 fn release() {
     use std::ptr::{null, null_mut};
     use windows_sys::{
@@ -284,8 +309,15 @@ impl Desk {
             let message = match result {
                 Ok(Update::Current) => crate::i18n::t("update.current").replace("{}", core.name),
                 Ok(Update::Manual(v)) => {
-                    crate::i18n::t("update.zapret").replace("{v}", &v.to_string())
+                    if i == 2 {
+                        crate::i18n::t("update.zapret").replace("{v}", &v)
+                    } else {
+                        crate::i18n::t("update.upstream")
+                            .replace("{core}", core.name)
+                            .replace("{v}", &v)
+                    }
                 }
+                #[cfg(windows)]
                 Ok(Update::Ready(staged)) => {
                     if a.online.get() || a.busy.get().is_some() || a.tests.get().is_some() {
                         "update.busy".into()
@@ -343,7 +375,7 @@ pub fn view(a: &App) -> View {
                         } else if number(&val).is_some() {
                             format!("v{val}")
                         } else {
-                            val
+                            crate::i18n::t(&val)
                         }
                     },
                     14.,
@@ -368,7 +400,7 @@ pub fn view(a: &App) -> View {
                             .child(caption(
                                 if pending {
                                     "common.cancel"
-                                } else if i == 2 {
+                                } else if cfg!(unix) || i == 2 {
                                     "update.check"
                                 } else {
                                     "update.install"
@@ -392,14 +424,19 @@ pub fn view(a: &App) -> View {
         card = card.child(controls);
         list = list.child(card);
     }
-    list.child(space())
+    let list = list.child(space());
+    #[cfg(unix)]
+    let list = bundled::packages(list, a);
+    list
 }
 #[test]
 fn rejects_bad_digest_and_untrusted_tags() {
     assert!(number("1.2/../../evil").is_none());
     assert!(number("1.14.11") > number("1.9.9"));
+    #[cfg(windows)]
     assert!(unpack(vec![0; 128], "sha256:0123", "xray.exe").is_err());
 }
+#[cfg(windows)]
 #[test]
 #[ignore = "uses the pinned Windows release archives"]
 fn bundled_archives() {

@@ -53,6 +53,42 @@ fn kill_switch_is_only_for_full_vpn_sessions() {
     assert!(s.bypass_lan && s.rules.only && !s.tail_key.is_empty());
 }
 #[test]
+fn mac_bridge_restricts_guarded_sessions() {
+    let s = Settings {
+        profile: Profile::parse(&fixture()).unwrap(),
+        kill_switch: true,
+        mode: Mode::Vpn,
+        rules: Rules::parse(false, "example.org", "test.exe").unwrap(),
+        ..Default::default()
+    };
+    let mut user = config(&s, false).unwrap().sing;
+    let bridge = super::super::mac_bridge::Bridge::prepare(
+        &mut user,
+        &s,
+        Some("192.0.2.1:443".parse().unwrap()),
+    )
+    .unwrap();
+    let helper = bridge.config().unwrap();
+    assert!(
+        helper["route"]["rules"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|v| v.get("process_name").is_none())
+    );
+    assert!(
+        user["route"]["rules"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|v| v["outbound"] != "direct")
+    );
+    let mut malformed = serde_json::to_value(&bridge).unwrap();
+    malformed["selected"] = json!(80);
+    let invalid: super::super::mac_bridge::Bridge = serde_json::from_value(malformed).unwrap();
+    assert!(invalid.config().is_err());
+}
+#[test]
 fn split() {
     let s = Settings {
         profile: Profile::parse(&fixture()).unwrap(),
@@ -127,6 +163,22 @@ fn configurations() {
             s.mode = if proxy { Mode::Proxy } else { Mode::Vpn };
             let c = config(&s, false).unwrap();
             check("sing-box", &["check", "-c", "stdin"], &c.sing);
+            if !proxy {
+                let mut user = c.sing.clone();
+                let bridge =
+                    super::super::mac_bridge::Bridge::prepare(&mut user, &s, None).unwrap();
+                check("sing-box", &["check", "-c", "stdin"], &user);
+                let helper = bridge.config().unwrap();
+                assert!(!helper.to_string().contains("tskey-auth"));
+                assert!(
+                    user["inbounds"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .all(|i| i["type"] != "tun")
+                );
+                check("sing-box", &["check", "-c", "stdin"], &helper);
+            }
             if let Some(x) = c.xray {
                 check("xray", &["run", "-test", "-config", "stdin:"], &x)
             }
@@ -176,6 +228,11 @@ fn loopback() {
     worker.join().unwrap();
     assert!(session.totals().is_some());
     // SOCKS5 UDP ASSOCIATE through the same two engines to a local UDP echo.
+    udp_echo(port);
+    drop(session);
+    assert!(TcpStream::connect(("127.0.0.1", port)).is_err());
+}
+fn udp_echo(port: u16) {
     use std::net::UdpSocket;
     let bind = || {
         let s = UdpSocket::bind("127.0.0.1:0").unwrap();
@@ -204,9 +261,90 @@ fn loopback() {
     let len = source.recv(&mut buf).unwrap();
     assert_eq!(&buf[10..len], b"feint-udp");
     drop(ctrl);
-    drop(session);
-    assert!(TcpStream::connect(("127.0.0.1", port)).is_err());
 }
+
+#[test]
+#[ignore = "runs the bundled sing-box against loopback sockets only"]
+fn zapret_udp_associate() {
+    for mixed in [false, true] {
+        let backend = TcpListener::bind("127.0.0.1:0").unwrap();
+        backend.set_nonblocking(true).unwrap();
+        let target = TcpListener::bind("127.0.0.1:0").unwrap();
+        target.set_nonblocking(true).unwrap();
+        let port = free_port().unwrap();
+        let tcp = mixed.then(|| backend.local_addr().unwrap().port());
+        let config = super::super::zapret_relay::config(port, tcp);
+        let job = Job::new().unwrap();
+        let mut relay = job
+            .launch("sing-box", &["run", "-c", "stdin"], &config)
+            .unwrap();
+        let start = Instant::now();
+        let mut client = loop {
+            assert!(relay.alive() && start.elapsed() < Duration::from_secs(5));
+            if let Ok(stream) = TcpStream::connect(("127.0.0.1", port)) {
+                break stream;
+            }
+            thread::sleep(Duration::from_millis(40));
+        };
+        udp_echo(port);
+        assert!(backend.accept().is_err(), "UDP must not be sent to tpws");
+        client
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        client.write_all(&[5, 1, 0]).unwrap();
+        let mut auth = [0; 2];
+        client.read_exact(&mut auth).unwrap();
+        assert_eq!(auth, [5, 0]);
+        let mut request = vec![5, 1, 0, 1, 127, 0, 0, 1];
+        request.extend(target.local_addr().unwrap().port().to_be_bytes());
+        client.write_all(&request).unwrap();
+        let _ = client.write_all(b"tcp");
+        if mixed {
+            let start = Instant::now();
+            let mut upstream = loop {
+                if let Ok((sock, _)) = backend.accept() {
+                    break sock;
+                }
+                assert!(
+                    start.elapsed() < Duration::from_secs(3),
+                    "missing TCP backend handshake"
+                );
+                thread::sleep(Duration::from_millis(20));
+            };
+            upstream.set_nonblocking(false).unwrap();
+            upstream
+                .set_read_timeout(Some(Duration::from_secs(3)))
+                .unwrap();
+            let mut hello = [0; 3];
+            upstream.read_exact(&mut hello).unwrap();
+            assert_eq!(hello, [5, 1, 0]);
+            upstream.write_all(&[5, 0]).unwrap();
+            let mut dest = [0; 10];
+            upstream.read_exact(&mut dest).unwrap();
+            assert_eq!(dest.as_slice(), request);
+            upstream
+                .write_all(&[5, 0, 0, 1, 127, 0, 0, 1, 0, 0])
+                .unwrap();
+            upstream.write_all(b"ok").unwrap();
+            let mut response = [0; 12];
+            client.read_exact(&mut response).unwrap();
+            assert_eq!(&response[..2], &[5, 0]);
+            assert_eq!(&response[10..], b"ok");
+        } else {
+            let mut buf = [0; 32];
+            let _ = client.read(&mut buf);
+            thread::sleep(Duration::from_millis(100));
+        }
+        assert!(
+            target.accept().is_err(),
+            "TCP must never bypass the backend"
+        );
+        drop(client);
+        drop(relay);
+        assert!(TcpStream::connect(("127.0.0.1", port)).is_err());
+    }
+}
+
 #[test]
 #[ignore = "local startup only, no TUN and no upstream requests"]
 fn boot_all_protocols() {

@@ -1,10 +1,27 @@
 use crate::{app::App, settings::Mode, ui::prelude::*};
 
 const MODES: &[(Mode, &str, &str, &str)] = &[
-    (Mode::Vpn, "VPN", "mode.vpn_hint", "vpn-choice"),
+    (
+        Mode::Vpn,
+        "VPN",
+        if cfg!(windows) {
+            "mode.vpn_hint"
+        } else {
+            "mode.tunnel_hint"
+        },
+        "vpn-choice",
+    ),
     (Mode::Proxy, "Proxy", "mode.proxy_hint", "proxy-choice"),
-    #[cfg(windows)]
-    (Mode::Zapret, "Zapret", "mode.zapret_hint", "zapret-choice"),
+    (
+        Mode::Zapret,
+        "Zapret",
+        if cfg!(windows) {
+            "mode.zapret_hint"
+        } else {
+            "zapret.tpws_hint"
+        },
+        "zapret-choice",
+    ),
 ];
 const STEP: f32 = 44.;
 const HEIGHT: f32 = STEP * MODES.len() as f32 + 8.;

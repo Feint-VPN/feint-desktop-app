@@ -1,7 +1,3 @@
-#[cfg(windows)]
-pub mod components;
-#[cfg(unix)]
-#[path = "bundled.rs"]
 pub mod components;
 pub(crate) mod experimental;
 pub mod logs;
@@ -19,7 +15,7 @@ fn setting(
 ) -> View {
     with_hover(move |motion| {
         hit()
-            .h(51.)
+            .h(47.)
             .px(13.)
             .gap(11.)
             .veil()
@@ -38,17 +34,13 @@ fn setting(
 }
 
 pub(crate) fn view(a: &App) -> View {
-    let mut list = column().grow().gap(8.).px(14.).pt(6.);
+    let mut list = column().grow().gap(5.).px(14.).pt(4.);
     for (scene, glyph, label, hint) in [
         (
             Scene::Application,
             "desktop",
             "settings.application",
-            if cfg!(windows) {
-                "settings.application_hint"
-            } else {
-                "settings.general_hint"
-            },
+            "settings.application_hint",
         ),
         (
             Scene::Connection,
@@ -75,6 +67,12 @@ pub(crate) fn view(a: &App) -> View {
             } else {
                 "components.bundled"
             },
+        ),
+        (
+            Scene::Updates,
+            "sync",
+            "app_update.title",
+            "app_update.hint",
         ),
         (Scene::Speed, "pulse", "speed.title", "settings.speed_hint"),
         (Scene::Logs, "logs", "logs.title", "settings.logs_hint"),

@@ -1,5 +1,6 @@
 """Build the native Linux or macOS package. Run on the target OS and CPU."""
 import argparse
+import installers
 import hashlib
 import platform
 import plistlib
@@ -115,9 +116,11 @@ def package(target, binary, runtime):
             run("codesign", "--force", "--sign", "-", app)
             run("codesign", "--verify", "--deep", "--strict", app)
             cpu = "arm64" if target[1] == "arm64" else "x64"
+            installers.macos(app, root, DIST, version, cpu)
             result = root / f"Feint-macOS-{cpu}.zip"
             run("ditto", "-c", "-k", "--keepParent", app, result)
         else:
+            installers.linux(app, root, DIST, version)
             result = root / "Feint-Linux-x64.tar.gz"
             def unix_mode(info):
                 info.uid = info.gid = 0

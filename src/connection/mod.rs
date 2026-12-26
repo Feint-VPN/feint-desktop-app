@@ -1,13 +1,25 @@
 pub(crate) mod engine;
+#[cfg(any(unix, test))]
+mod filter_rules;
 #[cfg(windows)]
 mod guard;
 pub(crate) mod ip;
+#[cfg(target_os = "linux")]
+pub(crate) mod linux;
+#[cfg(target_os = "macos")]
+pub(crate) mod mac;
+#[cfg(any(target_os = "macos", test))]
+mod mac_bridge;
+#[cfg(target_os = "macos")]
+mod mac_guard;
 mod mode;
 pub(crate) mod output;
 mod session;
 mod smile;
 mod visual;
 pub(crate) mod zapret;
+#[cfg(any(test, unix))]
+mod zapret_relay;
 use crate::settings::Mode;
 use crate::{
     app::{Activity, App, Scene, Sheet},
@@ -232,7 +244,15 @@ pub(crate) fn view(a: &App, cx: &mut Context) -> View {
         move || (watch.online.get(), watch.blocked.get()),
         move |(active, blocked), _| {
             if blocked {
-                return caption("guard.vpn_lost", 12., INK);
+                return caption(
+                    if cfg!(target_os = "macos") {
+                        "mac.blocked"
+                    } else {
+                        "guard.vpn_lost"
+                    },
+                    12.,
+                    INK,
+                );
             }
             if !active || local {
                 return div().h(0.);

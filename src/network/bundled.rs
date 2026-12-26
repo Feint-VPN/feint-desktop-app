@@ -1,28 +1,37 @@
-use crate::{app::App, connection::engine, ui::prelude::*};
+//! Keep the signed app and the privileged helpers on the same package version.
+use super::{Core, engine};
+use crate::{app::App, desktop::unix::open_link, ui::prelude::*};
 
-pub fn view(_: &App) -> View {
-    let mut list = column().grow().gap(10.).px(14.).pt(6.);
-    for (name, exe, version) in [
-        ("sing-box", "sing-box", "1.14.11"),
-        ("Xray", "xray", "26.12.22"),
-    ] {
-        let label = if engine::core(exe).is_file() {
-            version
+impl Core {
+    pub(super) fn version(&self) -> String {
+        if self.exe == "tpws" {
+            return if crate::connection::zapret::available() {
+                "components.external"
+            } else {
+                "components.missing"
+            }
+            .into();
+        }
+        if engine::core(self.exe).is_file() {
+            self.bundled.into()
         } else {
-            "components.missing"
-        };
-        list = list.child(
-            tile().p(14.).child(
-                row()
-                    .items_center()
-                    .gap(10.)
-                    .child(icon("layers", INK, 21.))
-                    .child(title(name, 17.))
-                    .child(space())
-                    .child(caption(label, 14., DIM)),
-            ),
-        );
+            "components.missing".into()
+        }
     }
-    list.child(space())
-        .child(caption("components.update_hint", 13., DIM).text_wrap(true))
+}
+pub(super) fn release() {
+    open_link("https://github.com/bol-van/zapret/releases/latest");
+}
+pub(super) fn packages(list: View, app: &App) -> View {
+    let desk = app.clone();
+    list.child(caption("components.update_hint", 13., DIM).text_wrap(true))
+        .child(
+            action("components.packages", "external", true)
+                .h(44.)
+                .on_click(move || {
+                    if !open_link("https://github.com/Feint-VPN/feint-desktop-app/releases") {
+                        desk.note.set("components.open_error".into());
+                    }
+                }),
+        )
 }

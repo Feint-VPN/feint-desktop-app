@@ -1168,17 +1168,23 @@ checksum = "f01f72121f35ff82c86494a151be666e9f76c6614e4b30a98db901247630d908"
 
 [[package]]
 name = "feint-desktop"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "arboard",
  "base64 0.22.1",
  "chacha20poly1305",
  "clipboard-win",
+ "dbus",
+ "dbus-crossroads",
  "futures-channel",
  "futures-util",
  "image",
  "keyring",
  "libc",
+ "muda",
+ "objc2 0.6.4",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
  "percent-encoding",
  "png 0.18.1",
  "qrcode",

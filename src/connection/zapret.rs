@@ -1,9 +1,11 @@
-//! Local, opt-in mode. No VPN endpoint, credentials, proxy or TUN configuration.
+//! Local, opt-in mode without a VPN endpoint, credentials or TUN.
 #[cfg(windows)]
 use super::engine::{self, Job};
 #[cfg(windows)]
+use crate::profiles::feed::Result;
+use crate::ui::prelude::*;
+#[cfg(windows)]
 use crate::{app::App, ui::sheet::intro};
-use crate::{profiles::feed::Result, ui::prelude::*};
 #[cfg(windows)]
 use std::{
     os::windows::process::CommandExt,
@@ -14,12 +16,14 @@ use std::{
 
 // Web-only subset of the upstream winws example. No downloaded scripts,
 // shell commands or subscription-provided parameters are executed.
+#[cfg(windows)]
 const HTTP: &[&str] = &[
     "--filter-tcp=80",
     "--dpi-desync=fake,fakedsplit",
     "--dpi-desync-autottl=2",
     "--dpi-desync-fooling=md5sig",
 ];
+#[cfg(windows)]
 const HTTPS: &[&str] = &[
     "--filter-tcp=443",
     "--dpi-desync=fake,multidisorder",
@@ -27,6 +31,7 @@ const HTTPS: &[&str] = &[
     "--dpi-desync-repeats=6",
     "--dpi-desync-fooling=badseq,md5sig",
 ];
+#[cfg(windows)]
 const QUIC: &[&str] = &[
     "--filter-udp=443",
     "--filter-l7=quic",
@@ -38,14 +43,16 @@ const QUIC: &[&str] = &[
 pub struct Options {
     pub http: bool,
     pub https: bool,
-    pub quic: bool,
+    #[cfg_attr(windows, serde(rename = "quic"))]
+    #[cfg_attr(unix, serde(rename = "udp"))]
+    pub datagrams: bool,
 }
 impl Default for Options {
     fn default() -> Self {
         Self {
             http: true,
             https: true,
-            quic: true,
+            datagrams: cfg!(windows),
         }
     }
 }
@@ -58,8 +65,8 @@ impl Options {
         if self.https {
             selected.push("HTTPS");
         }
-        if self.quic {
-            selected.push("QUIC");
+        if self.datagrams {
+            selected.push(if cfg!(windows) { "QUIC" } else { "UDP" });
         }
         if selected.is_empty() {
             "zapret.protocols".into()
@@ -67,6 +74,14 @@ impl Options {
             selected.join("  ·  ")
         }
     }
+    pub fn validate(self) -> crate::profiles::feed::Result<()> {
+        if self.http || self.https || self.datagrams {
+            Ok(())
+        } else {
+            Err("zapret.protocol_required")
+        }
+    }
+    #[cfg(windows)]
     pub fn args(self) -> Result<Vec<&'static str>> {
         let mut args = Vec::new();
         match (self.http, self.https) {
@@ -75,14 +90,16 @@ impl Options {
             (false, true) => args.push("--wf-tcp=443"),
             _ => {}
         }
-        if self.quic {
+        if self.datagrams {
             args.push("--wf-udp=443");
         }
-        if args.is_empty() {
-            return Err("zapret.protocol_required");
-        }
+        self.validate()?;
         let mut first = true;
-        for (on, group) in [(self.http, HTTP), (self.https, HTTPS), (self.quic, QUIC)] {
+        for (on, group) in [
+            (self.http, HTTP),
+            (self.https, HTTPS),
+            (self.datagrams, QUIC),
+        ] {
             if on {
                 if !first {
                     args.push("--new");
@@ -98,21 +115,21 @@ impl Options {
 pub(crate) struct Draft {
     http: Signal<bool>,
     https: Signal<bool>,
-    quic: Signal<bool>,
+    datagrams: Signal<bool>,
 }
 impl Draft {
     pub fn new(cx: &mut Context, options: Options) -> Self {
         Self {
             http: cx.state(options.http),
             https: cx.state(options.https),
-            quic: cx.state(options.quic),
+            datagrams: cx.state(options.datagrams),
         }
     }
     pub fn read(&self) -> Options {
         Options {
             http: self.http.get(),
             https: self.https.get(),
-            quic: self.quic.get(),
+            datagrams: self.datagrams.get(),
         }
     }
     pub fn view(&self) -> View {
@@ -120,7 +137,10 @@ impl Draft {
         for (protocol, port, signal) in [
             ("HTTP", "TCP 80", &self.http),
             ("HTTPS", "TCP 443", &self.https),
-            ("QUIC", "UDP 443", &self.quic),
+            #[cfg(windows)]
+            ("QUIC", "UDP 443", &self.datagrams),
+            #[cfg(unix)]
+            ("UDP", "zapret.udp_direct", &self.datagrams),
         ] {
             let value = signal.clone();
             let pressed = signal.clone();
@@ -301,13 +321,13 @@ mod tests {
         (0..8).map(|i| Options {
             http: i & 1 != 0,
             https: i & 2 != 0,
-            quic: i & 4 != 0,
+            datagrams: i & 4 != 0,
         })
     }
     #[test]
     fn only_selected_protocols_are_captured() {
         for o in variants() {
-            let count = usize::from(o.http) + usize::from(o.https) + usize::from(o.quic);
+            let count = usize::from(o.http) + usize::from(o.https) + usize::from(o.datagrams);
             if count == 0 {
                 assert!(o.args().is_err());
                 continue;
@@ -315,8 +335,8 @@ mod tests {
             let args = o.args().unwrap();
             assert_eq!(args.contains(&"--filter-tcp=80"), o.http);
             assert_eq!(args.contains(&"--filter-tcp=443"), o.https);
-            assert_eq!(args.contains(&"--filter-udp=443"), o.quic);
-            assert_eq!(args.contains(&"--wf-udp=443"), o.quic);
+            assert_eq!(args.contains(&"--filter-udp=443"), o.datagrams);
+            assert_eq!(args.contains(&"--wf-udp=443"), o.datagrams);
             assert_eq!(args.contains(&"--wf-tcp=80,443"), o.http && o.https);
             assert_eq!(args.contains(&"--wf-tcp=80"), o.http && !o.https);
             assert_eq!(args.contains(&"--wf-tcp=443"), o.https && !o.http);
@@ -368,3 +388,9 @@ mod tests {
         }
     }
 }
+
+#[cfg(unix)]
+#[path = "tpws.rs"]
+mod tpws;
+#[cfg(unix)]
+pub use tpws::{Session, available, details};

@@ -35,6 +35,7 @@ jobs:
         run: |
           version=$(tr -d '\r' < Cargo.toml | sed -n 's/^version = "\([0-9.]*\)"$/\1/p')
           test -n "$version"
+          echo "FEINT_RELEASE_TAG=$GITHUB_REF_NAME" >> "$GITHUB_ENV"
           case "$GITHUB_REF_NAME" in
             "v$version"|"v$version-preview."[0-9]*) ;;
             *) echo "Tag does not match Cargo.toml" >&2; exit 1 ;;
@@ -43,7 +44,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y pkg-config libssl-dev libdbus-1-dev libwayland-dev libxkbcommon-dev libx11-dev libxkbcommon-x11-dev libxcb1-dev
+          sudo apt-get install -y rpm nftables pkg-config libssl-dev libdbus-1-dev libwayland-dev libxkbcommon-dev libx11-dev libxkbcommon-x11-dev libxcb1-dev
       - name: Rust toolchain
         run: rustup toolchain install 1.96.0 --profile minimal --component rustfmt,clippy --no-self-update
       - name: Check code
@@ -67,7 +68,30 @@ jobs:
         shell: bash
         run: |
           python3 scripts/package.py
-          cargo test --release --locked -- --include-ignored --test-threads=1
+          FEINT_FILTER_FIXTURES="$RUNNER_TEMP" cargo test --release --locked -- --include-ignored --test-threads=1
+      - name: Verify Linux installers and firewall syntax in a fresh network namespace
+        if: runner.os == 'Linux'
+        run: |
+          dpkg-deb --fsys-tarfile dist/Feint-Linux-x64.deb | tar -tf - > "$RUNNER_TEMP/deb.files"
+          rpm -qlp dist/Feint-Linux-x64.rpm > "$RUNNER_TEMP/rpm.files"
+          for path in /opt/feint/{Feint,runtime/sing-box,runtime/xray} /usr/share/applications/cloud.feint.desktop; do
+            grep -Fx ".$path" "$RUNNER_TEMP/deb.files"
+            grep -Fx "$path" "$RUNNER_TEMP/rpm.files"
+          done
+          for family in v4 v6; do
+            sudo unshare --net /usr/sbin/nft --check --file "$RUNNER_TEMP/feint-$family.nft"
+          done
+      - name: Verify macOS installers and parse filter rules without applying them
+        if: runner.os == 'macOS'
+        run: |
+          pkgutil --payload-files dist/Feint-macOS-*.pkg > "$RUNNER_TEMP/pkg.files"
+          for path in Applications/Feint.app/Contents/MacOS/Feint Library/PrivilegedHelperTools/cloud.feint.{tunnel,sing-box}; do
+            grep -F "$path" "$RUNNER_TEMP/pkg.files"
+          done
+          hdiutil verify dist/Feint-macOS-*.dmg
+          for family in v4 v6; do
+            /sbin/pfctl -n -f "$RUNNER_TEMP/feint-$family.pf"
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.name }}
@@ -77,6 +101,10 @@ jobs:
             dist/*.msi
             dist/*.zip
             dist/*.tar.gz
+            dist/*.deb
+            dist/*.rpm
+            dist/*.pkg
+            dist/*.dmg
 
   release:
     name: Publish preview
@@ -86,6 +114,9 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           merge-multiple: true
@@ -95,10 +126,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          files=(Feint-Setup-x64.msi Feint-Windows-x64.zip Feint-Linux-x64.tar.gz Feint-macOS-arm64.zip Feint-macOS-x64.zip)
+          files=(Feint-Setup-x64.msi Feint-Windows-x64.zip Feint-Linux-x64.tar.gz Feint-macOS-arm64.zip Feint-macOS-x64.zip Feint-Linux-x64.deb Feint-Linux-x64.rpm Feint-macOS-{arm64,x64}.{pkg,dmg})
           for f in "${files[@]}"; do test -s "$f"; done
           sha256sum "${files[@]}" > SHA256SUMS
           gh release create "$GITHUB_REF_NAME" "${files[@]}" SHA256SUMS \
             --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease \
             --title "Feint Desktop $GITHUB_REF_NAME" \
-            --notes "Preview builds. Windows packages are unsigned. The macOS apps are ad hoc signed and not notarized. Start with Proxy on macOS and Linux. System tunnels require additional OS permissions. See the README for platform limits."
+            --notes-file ../release-notes.md

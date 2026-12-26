@@ -1,10 +1,16 @@
-//! Windows preferences, native lifecycle and connection actions.
+//! Desktop preferences, native lifecycle and connection actions.
 #[cfg(windows)]
 pub mod instance;
 mod language;
 #[cfg(windows)]
 pub mod proxy;
+#[cfg(unix)]
+#[path = "system_proxy.rs"]
+pub mod proxy;
 #[cfg(windows)]
+mod startup;
+#[cfg(unix)]
+#[path = "login_item.rs"]
 mod startup;
 #[cfg(windows)]
 pub mod tray;
@@ -19,7 +25,6 @@ use crate::{
 #[cfg(windows)]
 pub use clipboard_win as clipboard;
 use serde::{Deserialize, Serialize};
-#[cfg(windows)]
 use std::time::Duration;
 #[cfg(unix)]
 pub use unix as tray;
@@ -34,6 +39,7 @@ pub struct Preferences {
     pub connect: bool,
     pub resume: bool,
     pub system_proxy: bool,
+    pub auto_update: bool,
     pub address: std::net::SocketAddrV4,
 }
 impl Default for Preferences {
@@ -44,6 +50,7 @@ impl Default for Preferences {
             connect: false,
             resume: false,
             system_proxy: false,
+            auto_update: true,
             address: std::net::SocketAddrV4::new(std::net::Ipv4Addr::LOCALHOST, 32187),
         }
     }
@@ -126,7 +133,11 @@ impl Desk {
         };
         if mode == Mode::Zapret {
             #[cfg(unix)]
-            return;
+            if self.settings.borrow().zapret.needs_tpws() && !zapret::available() {
+                tray::show(self);
+                self.open(Sheet::Zapret);
+                return;
+            }
             #[cfg(windows)]
             if !zapret::available() || !zapret::elevated() {
                 tray::show(self);
@@ -212,7 +223,6 @@ impl Desk {
         self.monitor(epoch).await;
         false
     }
-    #[cfg(windows)]
     pub fn wake(self: &App) {
         let cfg = self.settings.borrow();
         if (cfg.mode == Mode::Vpn && cfg.kill_switch)
@@ -264,48 +274,58 @@ pub(crate) fn option(label: &'static str, hint: &'static str, value: Signal<bool
 }
 pub fn view(a: &App, cx: &mut Context) -> View {
     let prefs = a.settings.borrow().desktop;
-    #[cfg(windows)]
     let registered = startup::enabled();
-    #[cfg(windows)]
     if let Err(message) = registered {
         a.note.set(message.into());
     }
-    #[cfg(windows)]
     let start = cx.state(registered.unwrap_or(false));
-    #[cfg(windows)]
     let hidden = cx.state(prefs.hidden);
-    #[cfg(windows)]
     let tray = cx.state(prefs.to_tray);
     let connect = cx.state(prefs.connect);
-    #[cfg(windows)]
     let resume = cx.state(prefs.resume);
 
     let desk = a.clone();
     let apply = action("common.save", "tick", true).w_full().h(44.);
     let locale = cx.state(a.settings.borrow().locale);
     let list = column().grow().w_full().px(14.).pt(5.).gap(7.);
-    #[cfg(windows)]
     let list = list
         .child(
-            option("settings.startup", "settings.startup_hint", start.clone())
-                .disabled(registered.is_err()),
+            option(
+                if cfg!(windows) {
+                    "settings.startup"
+                } else {
+                    "settings.login_item"
+                },
+                "settings.startup_hint",
+                start.clone(),
+            )
+            .disabled(registered.is_err()),
         )
-        .child(option(
-            "settings.start_in_tray",
-            "settings.start_in_tray_hint",
-            hidden.clone(),
-        ))
-        .child(option(
-            "settings.close_to_tray",
-            "settings.close_to_tray_hint",
-            tray.clone(),
-        ));
+        .child(
+            option(
+                "settings.start_in_tray",
+                if cfg!(windows) {
+                    "settings.start_in_tray_hint"
+                } else {
+                    "settings.startup_hint"
+                },
+                hidden.clone(),
+            )
+            .disabled(!a.tray.get()),
+        )
+        .child(
+            option(
+                "settings.close_to_tray",
+                "settings.close_to_tray_hint",
+                tray.clone(),
+            )
+            .disabled(!a.tray.get()),
+        );
     let list = list.child(option(
         "settings.auto_connect",
         "settings.auto_connect_hint",
         connect.clone(),
     ));
-    #[cfg(windows)]
     let list = list.child(option(
         "settings.after_sleep",
         "settings.after_sleep_hint",
@@ -317,20 +337,15 @@ pub fn view(a: &App, cx: &mut Context) -> View {
             if !desk.editable() {
                 return;
             }
-            #[cfg(windows)]
             let changed = registered.is_ok_and(|before| before != start.get());
-            #[cfg(windows)]
             if changed && let Err(e) = startup::set(start.get()) {
                 desk.note.set(e.into());
                 return;
             }
             let prefs = Preferences {
-                #[cfg(windows)]
                 hidden: hidden.get(),
-                #[cfg(windows)]
                 to_tray: tray.get(),
                 connect: connect.get(),
-                #[cfg(windows)]
                 resume: resume.get(),
                 ..prefs
             };
@@ -340,7 +355,6 @@ pub fn view(a: &App, cx: &mut Context) -> View {
             }) {
                 desk.goto(crate::app::Scene::Network);
             } else {
-                #[cfg(windows)]
                 if changed && startup::set(!start.get()).is_err() {
                     desk.note.set("settings.startup_error".into());
                 }
@@ -362,7 +376,6 @@ pub fn connection(a: &App, cx: &mut Context) -> View {
     for (mode, label, hint) in [
         (Mode::Vpn, "VPN", "mode.tunnel"),
         (Mode::Proxy, "Proxy", "mode.protocols"),
-        #[cfg(windows)]
         (Mode::Zapret, "Zapret", "mode.direct"),
     ] {
         let selected = selected_mode.clone();
@@ -392,9 +405,7 @@ pub fn connection(a: &App, cx: &mut Context) -> View {
     }
     let page = selected_mode.clone();
     let address_text = value.clone();
-    #[cfg(windows)]
     let os_proxy = system.clone();
-    #[cfg(windows)]
     let protected = kill.clone();
     let options = zap.clone();
     let details = morph(
@@ -402,12 +413,16 @@ pub fn connection(a: &App, cx: &mut Context) -> View {
         move |mode, _| {
             let section = column().gap(9.).w_full();
             match mode {
-                #[cfg(unix)]
-                Mode::Vpn => section.child(tail_button(tail.clone(), enabled)),
-                #[cfg(windows)]
                 Mode::Vpn => {
-                    let section =
-                        section.child(option("Kill Switch", "guard.summary", protected.clone()));
+                    let section = section.child(option(
+                        "Kill Switch",
+                        if cfg!(target_os = "macos") {
+                            "mac.guard_summary"
+                        } else {
+                            "guard.summary"
+                        },
+                        protected.clone(),
+                    ));
                     let read = protected.clone();
                     let owner = tail.clone();
                     section.child(morph(
@@ -416,7 +431,11 @@ pub fn connection(a: &App, cx: &mut Context) -> View {
                             if !strict {
                                 return tail_button(owner.clone(), enabled);
                             }
-                            let hint = "guard.description";
+                            let hint = if cfg!(target_os = "macos") {
+                                "mac.guard_hint"
+                            } else {
+                                "guard.description"
+                            };
                             caption(hint, 13., DIM)
                                 .line_height(18.)
                                 .text_wrap(true)
@@ -433,17 +452,30 @@ pub fn connection(a: &App, cx: &mut Context) -> View {
                             address_text.clone(),
                             false,
                         ));
-                    #[cfg(windows)]
                     let section = section.child(option(
                         "proxy.system",
-                        "proxy.system_hint",
+                        if cfg!(windows) {
+                            "proxy.system_hint"
+                        } else {
+                            "proxy.desktop_hint"
+                        },
                         os_proxy.clone(),
                     ));
                     section.child(tail_button(tail.clone(), enabled))
                 }
-                Mode::Zapret => section
-                    .child(options.view())
-                    .child(caption("zapret.warning", 13., DIM).text_wrap(true).px(8.)),
+                Mode::Zapret => section.child(options.view()).child(
+                    caption(
+                        if cfg!(windows) {
+                            "zapret.warning"
+                        } else {
+                            "zapret.tpws_hint"
+                        },
+                        13.,
+                        DIM,
+                    )
+                    .text_wrap(true)
+                    .px(8.),
+                ),
             }
         },
     );
@@ -462,7 +494,7 @@ pub fn connection(a: &App, cx: &mut Context) -> View {
                     let mode = selected_mode.get();
                     let options = zap.read();
                     if mode == Mode::Zapret
-                        && let Err(e) = options.args()
+                        && let Err(e) = options.validate()
                     {
                         desk.note.set(e.into());
                         return;

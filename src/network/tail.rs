@@ -50,17 +50,7 @@ fn open(url: &str) -> bool {
     }
     #[cfg(unix)]
     {
-        let launcher = if cfg!(target_os = "macos") {
-            "/usr/bin/open"
-        } else {
-            "/usr/bin/xdg-open"
-        };
-        let url = url.to_owned();
-        std::thread::Builder::new()
-            .spawn(move || {
-                let _ = std::process::Command::new(launcher).arg(url).status();
-            })
-            .is_ok()
+        crate::desktop::unix::open_link(url)
     }
     #[cfg(windows)]
     let wide: Vec<_> = url.encode_utf16().chain([0]).collect();

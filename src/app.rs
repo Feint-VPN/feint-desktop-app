@@ -20,6 +20,7 @@ pub enum Scene {
     Application,
     Connection,
     Components,
+    Updates,
     Logs,
     Experiments,
     Speed,
@@ -95,12 +96,10 @@ pub struct Desk {
     pub stats: Signal<[String; 3]>,
     pub latency: Signal<Vec<(usize, Option<u64>)>>,
     pub logs: Signal<Vec<String>>,
-    #[cfg(windows)]
     pub versions: Signal<[String; 3]>,
-    #[cfg(windows)]
     pub update_cancel: RefCell<Option<futures_util::future::AbortHandle>>,
-    #[cfg(windows)]
     pub updating: Signal<Option<usize>>,
+    pub updates: crate::updater::Updates,
     pub page: Signal<usize>,
     pub favorites: Signal<bool>,
     pub search: Signal<String>,
@@ -159,12 +158,10 @@ impl Desk {
             note: crate::ui::notice::Notice::new(cx, loaded.as_ref().err().copied()),
             latency: cx.ui.signal(Vec::new()),
             logs: cx.ui.signal(Vec::new()),
-            #[cfg(windows)]
             versions: cx.ui.signal(Default::default()),
-            #[cfg(windows)]
             update_cancel: RefCell::new(None),
-            #[cfg(windows)]
             updating: cx.ui.signal(None),
+            updates: crate::updater::Updates::new(cx),
             page: cx.ui.signal(0),
             favorites: cx.ui.signal(false),
             search: cx.ui.signal(String::new()),

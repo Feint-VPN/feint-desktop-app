@@ -27,7 +27,12 @@ const FAIL: &str = "core.start_failed";
 pub(super) const TUN_IP: std::net::Ipv4Addr = std::net::Ipv4Addr::new(172, 29, 155, 1);
 #[cfg(windows)]
 const JOB: &str = "guard.isolation_failed";
+#[cfg(windows)]
 const TUN: &str = "connection.admin_required";
+#[cfg(target_os = "linux")]
+const TUN: &str = "linux.tunnel";
+#[cfg(target_os = "macos")]
+const TUN: &str = "mac.tunnel";
 
 pub fn core(name: &str) -> PathBuf {
     let exe = std::env::current_exe().unwrap_or_default();
@@ -58,7 +63,7 @@ struct Config {
     secret: String,
     port: u16,
 }
-fn free_port() -> Result<u16> {
+pub(super) fn free_port() -> Result<u16> {
     TcpListener::bind(("127.0.0.1", 0))
         .and_then(|s| s.local_addr())
         .map(|a| a.port())
@@ -206,7 +211,12 @@ pub(super) struct Job(HANDLE);
 #[cfg(unix)]
 pub(super) struct Job;
 
-struct ManagedChild(Child);
+pub(super) struct ManagedChild(Child);
+impl ManagedChild {
+    pub(super) fn alive(&mut self) -> bool {
+        matches!(self.0.try_wait(), Ok(None))
+    }
+}
 impl Drop for ManagedChild {
     fn drop(&mut self) {
         let _ = self.0.kill();
@@ -255,8 +265,11 @@ impl Job {
         Ok(Self)
     }
 
-    fn launch(&self, name: &'static str, args: &[&str], data: &Value) -> Result<ManagedChild> {
-        let mut command = Command::new(core(name));
+    pub(super) fn spawn_logged(
+        &self,
+        mut command: Command,
+        name: &'static str,
+    ) -> Result<ManagedChild> {
         #[cfg(windows)]
         command.creation_flags(0x08000000);
         #[cfg(target_os = "linux")]
@@ -277,8 +290,6 @@ impl Job {
             }
         }
         let child = command
-            .args(args)
-            .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
@@ -287,6 +298,17 @@ impl Job {
         let child = self.own(child)?;
         let mut child = ManagedChild(child);
         super::output::attach(&mut child.0, name);
+        Ok(child)
+    }
+    pub(super) fn launch(
+        &self,
+        name: &'static str,
+        args: &[&str],
+        data: &Value,
+    ) -> Result<ManagedChild> {
+        let mut command = Command::new(core(name));
+        command.args(args).stdin(Stdio::piped());
+        let mut child = self.spawn_logged(command, name)?;
         child
             .0
             .stdin
@@ -306,12 +328,18 @@ impl Drop for Job {
     }
 }
 pub struct Session {
+    #[cfg(unix)]
+    pub managed_proxy: bool,
     pub ip_port: Option<u16>,
     pub speed_port: Option<u16>,
     #[cfg(test)]
     pub port: u16,
     #[cfg(windows)]
     job: Option<Job>,
+    #[cfg(target_os = "linux")]
+    tunnel: Option<super::linux::Tunnel>,
+    #[cfg(target_os = "macos")]
+    tunnel: Option<super::mac::Tunnel>,
     children: Vec<ManagedChild>,
     #[cfg(windows)]
     guard: Option<super::guard::Guard>,
@@ -335,14 +363,9 @@ impl Session {
         }
         let mut cfg = config(settings, probe)?;
         let protect = protected(settings, probe);
-        #[cfg(unix)]
-        if protect {
-            return Err("settings.windows_only");
-        }
-        #[cfg(windows)]
         let mut peer = None;
         if cfg.xray.is_some() || protect {
-            // Pin the same IP in the engine and WFP before the tunnel takes over DNS.
+            // Pin the same IP in the engine and firewall before the tunnel takes over DNS.
             let r = settings.profile.current().ok_or(FAIL)?;
             let addr = (r.host.as_str(), r.port)
                 .to_socket_addrs()
@@ -354,26 +377,49 @@ impl Session {
             } else {
                 cfg.sing["outbounds"][0]["server"] = json!(addr.ip().to_string());
             }
-            #[cfg(windows)]
             if protect {
                 peer = Some(addr);
             }
         }
+        #[cfg(target_os = "macos")]
+        let bridge = if !probe && settings.mode == Mode::Vpn {
+            Some(super::mac_bridge::Bridge::prepare(
+                &mut cfg.sing,
+                settings,
+                peer,
+            )?)
+        } else {
+            None
+        };
         let job = Job::new()?;
         let mut children = vec![];
         if let Some(x) = cfg.xray {
             children.push(job.launch("xray", &["run", "-config", "stdin:"], &x)?)
         }
-        children.push(job.launch("sing-box", &["run", "-c", "stdin"], &cfg.sing)?);
+        #[cfg(target_os = "linux")]
+        let tunnel = if !probe && settings.mode == Mode::Vpn {
+            Some(super::linux::Tunnel::launch(&cfg.sing)?)
+        } else {
+            None
+        };
+        if !cfg!(target_os = "linux") || probe || settings.mode != Mode::Vpn {
+            children.push(job.launch("sing-box", &["run", "-c", "stdin"], &cfg.sing)?);
+        }
         let session = Self {
             #[cfg(test)]
             port: cfg.port,
             #[cfg(windows)]
             guard: None,
+            #[cfg(unix)]
+            managed_proxy: !probe && settings.mode == Mode::Proxy && settings.desktop.system_proxy,
             ip_port: cfg.ip_port,
             speed_port: cfg.speed_port,
             #[cfg(windows)]
             job: Some(job),
+            #[cfg(target_os = "linux")]
+            tunnel,
+            #[cfg(target_os = "macos")]
+            tunnel: None,
             children,
             url: format!("http://127.0.0.1:{}", cfg.api),
             token: cfg.secret,
@@ -411,6 +457,14 @@ impl Session {
                 if let Some(addr) = peer {
                     session.guard = Some(super::guard::Guard::arm(addr)?);
                 }
+                #[cfg(target_os = "linux")]
+                if let Some(addr) = peer {
+                    session.tunnel.as_mut().ok_or(FAIL)?.arm(addr)?;
+                }
+                #[cfg(target_os = "macos")]
+                if let Some(spec) = bridge {
+                    session.tunnel = Some(super::mac::Tunnel::launch(spec)?);
+                }
                 return Ok(session);
             }
         }
@@ -418,6 +472,10 @@ impl Session {
     }
     #[cfg(unix)]
     pub fn hold_after_failure(&mut self) -> bool {
+        if self.tunnel.as_mut().is_some_and(|t| t.hold()) {
+            self.children.clear();
+            return true;
+        }
         false
     }
     #[cfg(windows)]
@@ -430,6 +488,10 @@ impl Session {
         true
     }
     pub fn alive(&mut self) -> bool {
+        #[cfg(unix)]
+        if self.tunnel.as_mut().is_some_and(|t| !t.alive()) {
+            return false;
+        }
         #[cfg(windows)]
         if self
             .guard
@@ -438,9 +500,7 @@ impl Session {
         {
             return false;
         }
-        self.children
-            .iter_mut()
-            .all(|p| matches!(p.0.try_wait(), Ok(None)))
+        self.children.iter_mut().all(ManagedChild::alive)
     }
     pub fn totals(&self) -> Option<(u64, u64)> {
         #[derive(serde::Deserialize)]

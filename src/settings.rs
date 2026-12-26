@@ -135,10 +135,6 @@ impl Settings {
             Ok(data) => {
                 let mut s: Self =
                     serde_json::from_slice(&protect(data, false)?).map_err(|_| STORAGE)?;
-                #[cfg(unix)]
-                if s.kill_switch || s.mode == Mode::Zapret || s.desktop.system_proxy {
-                    return Err("settings.windows_only");
-                }
                 s.modified = modified;
                 Ok(s)
             }

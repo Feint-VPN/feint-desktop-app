@@ -1,10 +1,12 @@
 //! Fetch only visible executable icons, off the window thread.
 use crate::ui::prelude::*;
+#[cfg(windows)]
+use std::ptr::null_mut;
 use std::{
     path::PathBuf,
-    ptr::null_mut,
     sync::{Arc, mpsc},
 };
+#[cfg(windows)]
 use windows_sys::Win32::{
     Foundation::CloseHandle,
     Graphics::Gdi::*,
@@ -17,6 +19,7 @@ use zgx::image::ImageData;
 type Icon = Arc<ImageData>;
 #[derive(Clone)]
 pub enum Source {
+    #[cfg(windows)]
     Pid(u32),
     File(PathBuf),
 }
@@ -69,6 +72,24 @@ impl Icons {
         })
     }
 }
+#[cfg(unix)]
+fn extract(Source::File(path): Source) -> Option<Icon> {
+    let data = super::programs::artwork(&path)?;
+    let mut image = image::ImageReader::new(std::io::Cursor::new(data))
+        .with_guessed_format()
+        .ok()?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(512);
+    limits.max_image_height = Some(512);
+    image.limits(limits);
+    let rgba = image
+        .decode()
+        .ok()?
+        .resize_exact(36, 36, image::imageops::FilterType::Triangle)
+        .into_rgba8();
+    ImageData::new(36, 36, rgba.into_raw()).ok().map(Arc::new)
+}
+#[cfg(windows)]
 fn extract(source: Source) -> Option<Icon> {
     use std::os::windows::ffi::OsStrExt;
     // SAFETY: path is a terminated local UTF-16 buffer, no executable is
