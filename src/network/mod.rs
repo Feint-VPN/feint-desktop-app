@@ -7,31 +7,6 @@ use crate::{
     app::{App, Scene, Sheet},
     ui::prelude::*,
 };
-fn setting(
-    glyph: &'static str,
-    name: &'static str,
-    sub: String,
-    click: impl FnMut() + 'static,
-) -> View {
-    with_hover(move |motion| {
-        hit()
-            .h(47.)
-            .px(13.)
-            .gap(11.)
-            .veil()
-            .child(badge(glyph, motion))
-            .child(
-                column()
-                    .grow()
-                    .w(0.)
-                    .gap(2.)
-                    .child(title(name, 15.))
-                    .child(caption(sub, 13., DIM).truncate()),
-            )
-            .child(icon("arrow", DIM, 16.))
-            .on_click(click)
-    })
-}
 
 pub(crate) fn view(a: &App) -> View {
     let mut list = column().grow().gap(5.).px(14.).pt(4.);
@@ -84,7 +59,7 @@ pub(crate) fn view(a: &App) -> View {
         ),
     ] {
         let d = a.clone();
-        list = list.child(setting(glyph, label, hint.into(), move || d.goto(scene)));
+        list = list.child(navigation_row(glyph, label, hint, move || d.goto(scene)));
     }
     let d = a.clone();
     list.child(space()).child(

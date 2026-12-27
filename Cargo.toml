@@ -1,6 +1,6 @@
 [package]
 name = "feint-desktop"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2024"
 publish = false
 
@@ -8,6 +8,7 @@ publish = false
 winresource = "0.1"
 
 [dependencies]
+time = "0.3"
 sha2 = "0.10"
 zip = { version = "4", default-features = false, features = ["deflate"] }
 tokio = { version = "1", features = ["rt", "time", "net"] }

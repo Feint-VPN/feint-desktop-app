@@ -48,25 +48,7 @@ fn open(url: &str) -> bool {
     if login(url).as_deref() != Some(url) {
         return false;
     }
-    #[cfg(unix)]
-    {
-        crate::desktop::unix::open_link(url)
-    }
-    #[cfg(windows)]
-    let wide: Vec<_> = url.encode_utf16().chain([0]).collect();
-    // Validated HTTPS URL, no command interpreter or arguments.
-    #[cfg(windows)]
-    unsafe {
-        windows_sys::Win32::UI::Shell::ShellExecuteW(
-            std::ptr::null_mut(),
-            windows_sys::core::w!("open"),
-            wide.as_ptr(),
-            std::ptr::null(),
-            std::ptr::null(),
-            1,
-        ) as isize
-            > 32
-    }
+    crate::desktop::launch_browser(url)
 }
 pub fn form(d: &App, cx: &mut Context) -> (View, View) {
     let config = d.settings.borrow();

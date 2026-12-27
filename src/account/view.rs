@@ -1,3 +1,4 @@
+use super::Section;
 use super::api::{Change, Member};
 use crate::{
     app::{App, Scene, Sheet},
@@ -80,30 +81,33 @@ pub fn view(a: &App) -> View {
     let ui = a.clone();
     morph(
         move || revision.get(),
-        move |_, _| {
+        move |_, cx| {
             let data = ui.member.borrow();
             let Some(m) = data.as_ref() else {
                 return div().grow();
             };
             let edit = ui.clone();
+            let subscriptions = ui.clone();
             let reload = ui.clone();
-            let mut page = column()
-                .grow()
+            let mut content = column()
+                .w_full()
+                .shrink_0()
+                .pb(14.)
                 .px(14.)
-                .pt(6.)
-                .gap(8.)
+                .pt(3.)
+                .gap(5.)
                 .child(
                     row()
                         .items_center()
                         .gap(12.)
                         .px(6.)
-                        .h(76.)
+                        .h(60.)
                         .child(
                             hit()
-                                .size(66., 66.)
+                                .size(56., 56.)
                                 .rounded(33.)
                                 .label(crate::i18n::t("avatar.title"))
-                                .child(portrait(m, 66.))
+                                .child(portrait(m, 56.))
                                 .on_click(move || edit.open(Sheet::Picture)),
                         )
                         .child(
@@ -119,12 +123,16 @@ pub fn view(a: &App) -> View {
                                 .child(caption(status(m), 13., DIM).truncate()),
                         )
                         .child(
-                            tool("update.install", "sync")
-                                .on_click(move || reload.account_change(Change::Read)),
+                            tool("account.sync", "sync")
+                                .disabled_when({
+                                    let loading = ui.loading.clone();
+                                    move || loading.get().is_some()
+                                })
+                                .on_click(move || reload.account_change(Change::Sync)),
                         ),
                 )
                 .child(
-                    tile().p(12.).child(
+                    tile().p(8.).child(
                         row()
                             .items_center()
                             .gap(4.)
@@ -138,64 +146,102 @@ pub fn view(a: &App) -> View {
                                     .map(crate::connection::bytes)
                                     .unwrap_or_else(|| "—".into()),
                             ))
-                            .child(metric(
-                                "account.subscriptions",
-                                m.urls
-                                    .as_ref()
-                                    .map(|u| u.len().to_string())
-                                    .unwrap_or_else(|| "—".into()),
-                            )),
+                            .child(
+                                base_button()
+                                    .grow()
+                                    .w(0.)
+                                    .rounded(12.)
+                                    .label(crate::i18n::t("account.subscriptions"))
+                                    .hover(|s| s.bg(rgba(0x00000008)))
+                                    .child(metric(
+                                        "account.subscriptions",
+                                        m.urls
+                                            .as_ref()
+                                            .map(|u| u.len().to_string())
+                                            .unwrap_or_else(|| "—".into()),
+                                    ))
+                                    .on_click(move || {
+                                        subscriptions.open(Sheet::Details(Section::Plans))
+                                    }),
+                            ),
                     ),
                 );
-            for (page_id, icon_name, label) in [
-                (Sheet::Identity, "user", "account.details"),
-                (Sheet::Picture, "pencil", "avatar.title"),
-                (Sheet::Password, "password", "account.change_password"),
+            let (password, password_hint) = if m.me.password_set == Some(false) {
+                ("password.create", "account.create_password_summary")
+            } else {
+                ("account.change_password", "account.password_summary")
+            };
+            for (page_id, glyph, label, hint) in [
                 (
-                    Sheet::Pause,
-                    "shield",
-                    if m.me.frozen {
-                        "account.resume"
-                    } else {
-                        "account.pause"
-                    },
+                    Sheet::Identity,
+                    "user",
+                    "account.details",
+                    "account.details_summary",
                 ),
+                (
+                    Sheet::Wallet,
+                    "plus",
+                    "wallet.title",
+                    "account.wallet_summary",
+                ),
+                (
+                    Sheet::Details(Section::Sessions),
+                    "desktop",
+                    "session.title",
+                    "account.sessions_summary",
+                ),
+                (
+                    Sheet::Details(Section::History(7)),
+                    "pulse",
+                    "account.traffic",
+                    "account.traffic_summary",
+                ),
+                (
+                    Sheet::Details(Section::Invites),
+                    "share",
+                    "invite.title",
+                    "account.invites_summary",
+                ),
+                (Sheet::Password, "password", password, password_hint),
             ] {
-                if page_id == Sheet::Pause && m.me.blocked {
-                    continue;
-                }
                 let desk = ui.clone();
-                page = page.child(
-                    hit()
-                        .veil()
-                        .px(16.)
-                        .h(44.)
-                        .gap(12.)
-                        .child(icon(icon_name, INK, 19.))
-                        .child(title(label, 14.))
-                        .child(space())
-                        .child(icon("arrow", DIM, 15.))
-                        .on_click(move || desk.open(page_id)),
+                content = content.child(navigation_row(glyph, label, hint, move || {
+                    desk.open(page_id)
+                }));
+            }
+            let page = column().grow().h(0.).child(
+                scroll(cx.state(0.))
+                    .grow()
+                    .w_full()
+                    .h(0.)
+                    .overscroll_contain()
+                    .child(content),
+            );
+            let mut actions = column().px(14.).gap(5.);
+            if !m.me.blocked {
+                let desk = ui.clone();
+                let label = if m.me.frozen {
+                    "account.resume"
+                } else {
+                    "account.pause"
+                };
+                actions = actions.child(
+                    action(label, "shield", true)
+                        .h(42.)
+                        .on_click(move || desk.open(Sheet::Pause)),
                 );
             }
-            let sync = ui.clone();
             let logout = ui.clone();
-            let pending = ui.loading.clone();
-            page.child(space())
-                .child(
-                    action("account.sync", "sync", true)
-                        .h(44.)
-                        .disabled_when(move || pending.get().is_some())
-                        .on_click(move || sync.account_change(Change::Sync)),
-                )
-                .child(
+            page.child(
+                actions.child(
                     action("account.sign_out", "", false)
                         .h(42.)
                         .on_click(move || {
                             logout.logout();
                             logout.note.set("account.logout_hint".into());
                         }),
-                )
+                ),
+            )
         },
     )
 }
@@ -209,6 +255,10 @@ fn patch(before: [&str; 3], after: [String; 3]) -> crate::profiles::feed::Result
     {
         let new = new.trim();
         if old != new {
+            if new.is_empty() && field == "email" {
+                fields.insert(field.to_owned(), Value::Null);
+                continue;
+            }
             if new.is_empty() {
                 return Err("account.contacts_required");
             }
@@ -309,13 +359,27 @@ pub fn form(a: &App, kind: Sheet, cx: &mut Context) -> (View, View) {
             let old = cx.state(String::new());
             let new = cx.state(String::new());
             let confirm = cx.state(String::new());
+            let create = m.me.password_set == Some(false);
+            let label = if create {
+                "password.create"
+            } else {
+                "account.change_password"
+            };
             let fields = panel
                 .child(intro(
                     "password",
-                    "account.change_password",
-                    "password.hint",
+                    label,
+                    if create {
+                        "password.create_hint"
+                    } else {
+                        "password.hint"
+                    },
                 ))
-                .child(secret_field(a, None, "password.current", old.clone(), None))
+                .child(if create {
+                    input("password.username", "password.username", old.clone(), false)
+                } else {
+                    secret_field(a, None, "password.current", old.clone(), None)
+                })
                 .child(secret_field(a, None, "password.new", new.clone(), None))
                 .child(secret_field(
                     a,
@@ -326,8 +390,12 @@ pub fn form(a: &App, kind: Sheet, cx: &mut Context) -> (View, View) {
                 ));
             (
                 fields,
-                submit("account.change_password").on_click(move || {
+                submit(label).on_click(move || {
                     let (current, password) = (old.get(), new.get());
+                    if create && !(3..=64).contains(&current.trim().chars().count()) {
+                        ui.note.set("password.create_hint".into());
+                        return;
+                    }
                     if !(8..=256).contains(&password.chars().count()) || current.is_empty() {
                         ui.note.set("password.length_error".into());
                         return;
@@ -339,7 +407,11 @@ pub fn form(a: &App, kind: Sheet, cx: &mut Context) -> (View, View) {
                     old.set(String::new());
                     new.set(String::new());
                     confirm.set(String::new());
-                    ui.account_change(Change::Password(current, password));
+                    ui.account_change(if create {
+                        Change::CreatePassword(current.trim().into(), password)
+                    } else {
+                        Change::Password(current, password)
+                    });
                 }),
             )
         }
@@ -360,7 +432,7 @@ pub fn form(a: &App, kind: Sheet, cx: &mut Context) -> (View, View) {
 }
 
 #[test]
-fn patch_does_not_clear_contacts_or_resend_unchanged_fields() {
+fn patch_only_clears_email_and_omits_unchanged_fields() {
     let old = ["Demo", "user@example.org", ""];
     let Change::Identity(value) =
         patch(old, ["New", "user@example.org", ""].map(String::from)).unwrap()
@@ -368,6 +440,10 @@ fn patch_does_not_clear_contacts_or_resend_unchanged_fields() {
         panic!()
     };
     assert_eq!(value, serde_json::json!({"nickname":"New"}));
-    assert!(patch(old, ["Demo", "", ""].map(String::from)).is_err());
+    let Change::Identity(clear) = patch(old, ["Demo", "", ""].map(String::from)).unwrap() else {
+        panic!()
+    };
+    assert_eq!(clear, serde_json::json!({"email":null}));
+    assert!(patch(["Demo", "", "123"], ["Demo", "", ""].map(String::from)).is_err());
     assert!(patch(old, old.map(String::from)).is_err());
 }

@@ -548,3 +548,26 @@ fn tail_button(tail: App, enabled: bool) -> View {
         .child(icon("arrow", DIM, 16.))
         .on_click(move || tail.open(Sheet::Tail))
 }
+
+/// Open a URL already validated by its feature.
+pub(crate) fn launch_browser(url: &str) -> bool {
+    #[cfg(unix)]
+    {
+        crate::desktop::unix::open_link(url)
+    }
+    #[cfg(windows)]
+    let wide: Vec<_> = url.encode_utf16().chain([0]).collect();
+    // Validated web URL, no command interpreter or arguments.
+    #[cfg(windows)]
+    unsafe {
+        windows_sys::Win32::UI::Shell::ShellExecuteW(
+            std::ptr::null_mut(),
+            windows_sys::core::w!("open"),
+            wide.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            1,
+        ) as isize
+            > 32
+    }
+}

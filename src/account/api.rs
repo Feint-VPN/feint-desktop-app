@@ -16,10 +16,12 @@ const NETWORK: &str = "api.unavailable";
 pub struct Session {
     pub base: String,
     client: Client,
+    pub(super) checkout: Arc<std::sync::Mutex<Option<super::wallet::Checkout>>>,
 }
 #[derive(Deserialize)]
 pub struct Me {
     pub nickname: String,
+    pub password_set: Option<bool>,
     pub email: Option<String>,
     pub phone: Option<String>,
     pub frozen: bool,
@@ -62,6 +64,11 @@ pub enum Credentials {
         user: String,
         password: String,
     },
+    Reset {
+        confirmation_id: String,
+        code: String,
+        new_password: String,
+    },
     Telegram {
         confirmation_id: String,
         code: String,
@@ -74,6 +81,7 @@ pub enum Change {
     Picture(Option<String>),
     Pause(bool),
     Password(String, String),
+    CreatePassword(String, String),
 }
 
 impl Session {
@@ -81,19 +89,31 @@ impl Session {
         Ok(Self {
             base,
             client: client()?,
+            checkout: Default::default(),
         })
     }
     fn url(&self, path: &str) -> String {
         format!("{}{path}", self.base)
     }
+    fn build(&self, method: Method, path: &str) -> reqwest::RequestBuilder {
+        self.client.request(method, self.url(path)).header(
+            reqwest::header::USER_AGENT,
+            format!(
+                "Feint Desktop/{} ({} {})",
+                env!("CARGO_PKG_VERSION"),
+                std::env::consts::OS,
+                std::env::consts::ARCH
+            ),
+        )
+    }
+
     pub async fn request_code(&self, phone: &str) -> Result<String> {
         #[derive(Deserialize)]
         struct Challenge {
             confirmation_id: String,
         }
         let response = self
-            .client
-            .post(self.url("/auth/phone"))
+            .build(Method::POST, "/auth/phone")
             .json(&json!({"phone": phone}))
             .send()
             .await
@@ -114,21 +134,46 @@ impl Session {
     pub async fn login(&self, credentials: Credentials) -> Result<()> {
         match credentials {
             Credentials::Password { user, password } => body(
-                self.client
-                    .post(self.url("/auth"))
+                self.build(Method::POST, "/auth")
                     .json(&json!({"type":"user","username":user.trim(),"password":password}))
                     .send()
                     .await,
             )
             .await
             .map(|_| ()),
+            Credentials::Reset {
+                confirmation_id,
+                code,
+                new_password,
+            } => {
+                let response = self
+                    .build(Method::POST, "/auth/password/reset")
+                    .json(&json!({
+                        "confirmation_id":confirmation_id,
+                        "code":code,
+                        "new_password":new_password
+                    }))
+                    .send()
+                    .await
+                    .map_err(|_| NETWORK)?;
+                match response.status().as_u16() {
+                    204 => Ok(()),
+                    400 => Err("login.invalid_code"),
+                    401 => Err("login.no_account"),
+                    404 | 405 => Err("account.unsupported"),
+                    410 => Err("login.code_expired"),
+                    409 => Err("password.not_set"),
+                    422 => Err(REJECTED),
+                    429 => Err("api.rate_limited"),
+                    _ => Err(NETWORK),
+                }
+            }
             Credentials::Telegram {
                 confirmation_id,
                 code,
             } => {
                 let response = self
-                    .client
-                    .post(self.url("/auth/phone/confirm"))
+                    .build(Method::POST, "/auth/phone/confirm")
                     .json(&json!({"confirmation_id":confirmation_id, "code":code}))
                     .send()
                     .await
@@ -145,12 +190,11 @@ impl Session {
         }
     }
     pub async fn revoke(&self) {
-        let _ = self.client.post(self.url("/auth/revoke")).send().await;
+        let _ = self.build(Method::POST, "/auth/revoke").send().await;
     }
     pub async fn refresh(&self) -> Result<()> {
         let res = self
-            .client
-            .post(self.url("/auth/refresh"))
+            .build(Method::POST, "/auth/refresh")
             .send()
             .await
             .map_err(|_| NETWORK)?;
@@ -160,9 +204,14 @@ impl Session {
             _ => Err(NETWORK),
         }
     }
-    async fn request(&self, method: Method, path: &str, data: Option<Value>) -> Result<String> {
+    pub(super) async fn request(
+        &self,
+        method: Method,
+        path: &str,
+        data: Option<Value>,
+    ) -> Result<String> {
         for attempt in 0..2 {
-            let mut request = self.client.request(method.clone(), self.url(path));
+            let mut request = self.build(method.clone(), path);
             if let Some(value) = &data {
                 request = request.json(value);
             }
@@ -170,6 +219,12 @@ impl Session {
             match response.status().as_u16() {
                 401 if attempt == 0 => self.refresh().await?,
                 401 => return Err(EXPIRED),
+                429 => return Err("api.rate_limited"),
+                404 if path == "/me/referrals" && method == Method::POST => {
+                    return Err("invite.unknown");
+                }
+                409 if path == "/me/referrals" => return Err("invite.accepted"),
+                404 | 405 => return Err("account.unsupported"),
                 400 | 403 | 409 | 422 => return Err(REJECTED),
                 200..=299 => return body(Ok(response)).await,
                 _ => return Err(NETWORK),
@@ -177,7 +232,7 @@ impl Session {
         }
         Err(EXPIRED)
     }
-    async fn read<T: serde::de::DeserializeOwned>(&self, path: &str) -> Result<T> {
+    pub(super) async fn read<T: serde::de::DeserializeOwned>(&self, path: &str) -> Result<T> {
         let data = self.request(Method::GET, path, None).await?;
         serde_json::from_str(&data).map_err(|_| INVALID)
     }
@@ -206,6 +261,14 @@ impl Session {
                     Method::POST,
                     if pause { "/me/pause" } else { "/me/resume" },
                     None,
+                )
+                .await?;
+            }
+            Change::CreatePassword(username, password) => {
+                self.request(
+                    Method::POST,
+                    "/me/password",
+                    Some(json!({"username":username,"password":password})),
                 )
                 .await?;
             }
@@ -263,168 +326,14 @@ mod tests {
     fn account_contract() {
         let me:Me=serde_json::from_value(json!({"nickname":"Demo","email":null,"phone":null,"blocked":false,"frozen":false,"status":{"active":true,"reason":"active","remaining":null}})).unwrap();
         assert_eq!(me.status.reason, "active");
+        assert_eq!(me.password_set, None);
+        let me:Me=serde_json::from_value(json!({"nickname":"Demo","password_set":false,"blocked":false,"frozen":false,"status":{"reason":"active"}})).unwrap();
+        assert_eq!(me.password_set, Some(false));
         assert_eq!(format_balance(json!("12.50")), Some("12.50 ₽".to_string()));
         assert_eq!(format_balance(json!(0)), Some("0.00 ₽".into()));
     }
 }
 
-// The fixture server only listens on an ephemeral loopback port. Its fake cookies
-// exercise reqwest's path scoping, including a rotation after a 401.
 #[cfg(test)]
-#[test]
-fn login_refresh_edit_and_logout() {
-    check_login(false);
-    check_login(true);
-}
-#[cfg(test)]
-fn check_login(telegram: bool) {
-    use std::{
-        io::{BufRead, BufReader, Read, Write},
-        net::TcpListener,
-        time::Duration,
-    };
-    let server = TcpListener::bind("127.0.0.1:0").unwrap();
-    let base = format!("http://{}/userapi/v1", server.local_addr().unwrap());
-    let fixture = std::thread::spawn(move || {
-        let me = r#"{"nickname":"V","frozen":false,"blocked":false,"status":{"reason":"active"}}"#;
-        let mut steps = vec![
-            (
-                "POST /auth",
-                204,
-                "Set-Cookie: refresh_token=fixture; Path=/userapi/v1/auth; HttpOnly\r\n",
-                "",
-            ),
-            ("PATCH /me", 401, "", ""),
-            (
-                "POST /auth/refresh",
-                204,
-                "Set-Cookie: access_token=renewed; Path=/userapi/v1; HttpOnly\r\n",
-                "",
-            ),
-            ("PATCH /me", 200, "", me),
-            ("GET /me", 200, "", me),
-            (
-                "GET /me/profile",
-                200,
-                "",
-                r#"{"avatar":null,"banner":null}"#,
-            ),
-            ("GET /me/wallet", 200, "", r#"{"balance":"25.50"}"#),
-            (
-                "GET /me/traffic",
-                200,
-                "",
-                r#"{"total_bytes":42,"available":true}"#,
-            ),
-            ("GET /me/subscriptions", 200, "", "[]"),
-            ("POST /auth/revoke", 204, "", ""),
-        ];
-        if telegram {
-            steps[0].0 = "POST /auth/phone/confirm";
-            steps.insert(0, ("POST /auth/phone/confirm", 400, "", ""));
-            steps.insert(
-                0,
-                (
-                    "POST /auth/phone",
-                    201,
-                    "",
-                    r#"{"confirmation_id":"529af80b-2e78-44db-ac33-a3667890ecbf"}"#,
-                ),
-            );
-        }
-        for (i, (request, status, cookies, data)) in steps.into_iter().enumerate() {
-            let (mut sock, _) = server.accept().unwrap();
-            sock.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
-            let mut reader = BufReader::new(&sock);
-            let mut line = String::new();
-            reader.read_line(&mut line).unwrap();
-            let (method, path) = request.split_once(' ').unwrap();
-            assert_eq!(line, format!("{method} /userapi/v1{path} HTTP/1.1\r\n"));
-            let mut headers = String::new();
-            loop {
-                line.clear();
-                assert_ne!(reader.read_line(&mut line).unwrap(), 0);
-                if line == "\r\n" {
-                    break;
-                }
-                headers.push_str(&line.to_lowercase());
-            }
-            assert_eq!(
-                headers.contains("refresh_token=fixture"),
-                matches!(path, "/auth/refresh" | "/auth/revoke")
-            );
-            if path.starts_with("/me") && status == 200 {
-                assert!(headers.contains("access_token=renewed"));
-            }
-            let n = headers
-                .lines()
-                .find_map(|s| s.strip_prefix("content-length: "))
-                .unwrap_or("0")
-                .parse()
-                .unwrap();
-            let mut body = vec![0; n];
-            reader.read_exact(&mut body).unwrap();
-            if path == "/auth/phone" {
-                assert_eq!(
-                    serde_json::from_slice::<Value>(&body).unwrap(),
-                    json!({"phone":"+12025550123"})
-                );
-            }
-            if path == "/auth/phone/confirm" {
-                let code = if i == 1 { "000000" } else { "001234" };
-                assert_eq!(
-                    serde_json::from_slice::<Value>(&body).unwrap(),
-                    json!({"confirmation_id":"529af80b-2e78-44db-ac33-a3667890ecbf","code":code})
-                );
-            }
-            if method == "PATCH" {
-                assert_eq!(
-                    serde_json::from_slice::<Value>(&body).unwrap(),
-                    json!({"nickname":"V"})
-                );
-            }
-            write!(sock,"HTTP/1.1 {status} Test\r\n{cookies}Content-Length: {}\r\nConnection: close\r\n\r\n{data}",data.len()).unwrap();
-        }
-    });
-    let session = Session {
-        base,
-        client: Client::builder()
-            .no_proxy()
-            .cookie_store(true)
-            .timeout(Duration::from_secs(3))
-            .build()
-            .unwrap(),
-    };
-    crate::profiles::load::run(async {
-        if telegram {
-            let id = session.request_code("+12025550123").await?;
-            let credentials = |code: &str| Credentials::Telegram {
-                confirmation_id: id.clone(),
-                code: code.into(),
-            };
-            assert_eq!(
-                session.login(credentials("000000")).await,
-                Err("login.invalid_code")
-            );
-            session.login(credentials("001234")).await?;
-        } else {
-            session
-                .login(Credentials::Password {
-                    user: "demo".into(),
-                    password: "test-only".into(),
-                })
-                .await?;
-        }
-        let account = session
-            .update(Change::Identity(json!({"nickname":"V"})))
-            .await?;
-        assert_eq!(account.me.nickname, "V");
-        assert_eq!(account.traffic, Some(42));
-        assert_eq!(account.balance.as_deref(), Some("25.50 ₽"));
-        assert!(account.urls.unwrap().is_empty());
-        session.revoke().await;
-        Ok(())
-    })
-    .unwrap();
-    fixture.join().unwrap();
-}
+#[path = "contract_tests.rs"]
+mod contract_tests;

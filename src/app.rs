@@ -32,6 +32,8 @@ pub enum Sheet {
     Import,
     RuleSets,
     Account,
+    Details(crate::account::Section),
+    Wallet,
     Identity,
     Picture,
     Password,

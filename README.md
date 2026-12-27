@@ -100,9 +100,20 @@ the country code. Press **Continue**, enter the six-digit code from the bot
 and press **Continue** again. You can request another code after a minute.
 For password login, choose **Use password** and enter your username, email or phone.
 
-Feint loads your subscriptions after sign-in. Click your avatar to check traffic,
-balance and access, edit your profile or sync subscriptions. Signing out leaves
-downloaded profiles on the device. Remove them separately on a shared computer.
+If you forget your password, choose **Forgot password?** on the password screen
+and use a Telegram code to set a new one. This signs out your other sessions.
+
+Feint loads your subscriptions after sign-in. Click your avatar to open your
+account. Use the sync icon next to your name to refresh all subscriptions.
+
+- **Top up balance** lets you create an invoice for a bank card or YooMoney wallet. Review the amount, open YooMoney in your browser and return to **Check payment**.
+- **Sessions** lets you end one session or all other sessions. Switch to **Devices** to sign out a device.
+- **Traffic** shows today’s usage by server or daily totals for the past week or month in UTC. Select a day to see the breakdown. An asterisk marks incomplete measurements.
+- Click **Subscriptions** in the summary to see current charges. If Feint offers other plans, you can review a change before confirming it.
+- **Invitations** shows your code and how many people joined. You can accept one invitation from a friend. This does not change your balance.
+
+Signing out leaves downloaded profiles on the device. Remove them separately
+on a shared computer.
 
 ## 👾 Profiles
 

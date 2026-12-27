@@ -38,8 +38,14 @@ fn glass_settles_without_distorting_the_form() {
 }
 
 fn dismiss_sheet(a: &App) {
-    if a.sheet.get() == Some(Sheet::Account) && a.loading.get() == Some(crate::app::Activity::Login)
-    {
+    if matches!(
+        (a.sheet.get(), a.loading.get()),
+        (Some(Sheet::Account), Some(crate::app::Activity::Login))
+            | (
+                Some(Sheet::Wallet | Sheet::Details(_)),
+                Some(crate::app::Activity::Account)
+            )
+    ) {
         a.cancel_load();
     }
     if a.sheet.get().is_some() {
@@ -149,19 +155,10 @@ pub(super) fn sheets(a: &App, viewport: Signal<(f32, f32)>) -> View {
                         .child(
                             div()
                                 .veil()
-                                .bg_gradient(
-                                    1.17,
-                                    [
-                                        zgx::canvas::GradientStop {
-                                            offset: 0.,
-                                            color: rgb(0xfafafa),
-                                        },
-                                        zgx::canvas::GradientStop {
-                                            offset: 1.,
-                                            color: rgb(0xeeeeee),
-                                        },
-                                    ],
-                                )
+                                // A gradient on the moving, rounded sheet forces a new
+                                // raster on every frame. Keep Veil's edge lighting and
+                                // animate only the shape over a uniform surface.
+                                .bg(rgb(0xf5f5f5))
                                 .reactive_style(move || {
                                     let ((x, y), pull) = geometry();
                                     let t = travel.get();
@@ -339,6 +336,8 @@ fn sheet_form(d: &App, kind: Sheet, cx: &mut Context, handle: View) -> View {
     let mut leading = div().size(38., 38.).pointer_events(false);
 
     let (panel, submit) = match kind {
+        Sheet::Wallet => account::wallet::form(d, cx),
+        Sheet::Details(section) => account::panel::form(d, section, cx),
         Sheet::Import => profiles::import_form(d, cx),
         Sheet::Identity | Sheet::Picture | Sheet::Password | Sheet::Pause => {
             account::form(d, kind, cx)
@@ -381,7 +380,12 @@ fn sheet_form(d: &App, kind: Sheet, cx: &mut Context, handle: View) -> View {
             (kind, waiting.get()),
             (Sheet::Account, Some(crate::app::Activity::Login))
                 | (
-                    Sheet::Identity | Sheet::Picture | Sheet::Password | Sheet::Pause,
+                    Sheet::Identity
+                        | Sheet::Picture
+                        | Sheet::Password
+                        | Sheet::Wallet
+                        | Sheet::Details(_)
+                        | Sheet::Pause,
                     Some(crate::app::Activity::Account)
                 )
                 | (Sheet::Import, Some(crate::app::Activity::Import))
@@ -432,6 +436,8 @@ fn sheet_form(d: &App, kind: Sheet, cx: &mut Context, handle: View) -> View {
                                                 Sheet::Identity
                                                     | Sheet::Picture
                                                     | Sheet::Password
+                                                    | Sheet::Wallet
+                                                    | Sheet::Details(_)
                                                     | Sheet::Pause,
                                                 Some(crate::app::Activity::Account)
                                             )

@@ -91,6 +91,32 @@ pub(crate) fn with_hover(build: impl FnOnce(Signal<f32>) -> View + 'static) -> V
         })
     })
 }
+pub(crate) fn navigation_row(
+    glyph: &'static str,
+    name: &'static str,
+    sub: &'static str,
+    click: impl FnMut() + 'static,
+) -> View {
+    with_hover(move |motion| {
+        hit()
+            .h(47.)
+            .px(13.)
+            .gap(11.)
+            .veil()
+            .child(badge(glyph, motion))
+            .child(
+                column()
+                    .grow()
+                    .w(0.)
+                    .gap(2.)
+                    .child(title(name, 15.))
+                    .child(caption(sub, 13., DIM).truncate()),
+            )
+            .child(icon("arrow", DIM, 16.))
+            .on_click(click)
+    })
+}
+
 pub(crate) fn entry(a: &App, label: &str, glyph: &str, p: Sheet, primary: bool) -> View {
     let d = a.clone();
     action(label, glyph, primary).on_click(move || d.open(p))

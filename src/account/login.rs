@@ -50,6 +50,9 @@ fn telegram_input() {
 #[derive(Clone)]
 struct Form {
     telegram: Signal<bool>,
+    reset: Signal<bool>,
+    reset_code: Signal<String>,
+    repeat: Signal<String>,
     second: Signal<bool>,
     user: Signal<String>,
     secret: Signal<String>,
@@ -138,7 +141,28 @@ impl Form {
             return;
         }
         let secret = self.secret.get();
-        let login = if self.telegram.get() {
+        let login = if !self.reset_code.get().is_empty() {
+            if !(8..=256).contains(&secret.chars().count()) {
+                a.note.set("password.length_error".into());
+                return;
+            }
+            if self.repeat.get() != secret {
+                a.note.set("password.mismatch".into());
+                return;
+            }
+            let Some((_, confirmation_id)) = self.confirmation.get() else {
+                self.back(a);
+                return;
+            };
+            let code = self.reset_code.get();
+            self.repeat.set(String::new());
+            self.reset_code.set(String::new());
+            Credentials::Reset {
+                confirmation_id,
+                code,
+                new_password: secret,
+            }
+        } else if self.telegram.get() {
             if !valid_code(secret.trim()) {
                 a.note.set("login.code_length".into());
                 return;
@@ -147,6 +171,12 @@ impl Form {
                 self.back(a);
                 return;
             };
+            if self.reset.get() {
+                a.note.set(String::new());
+                self.secret.set(String::new());
+                self.reset_code.set(secret.trim().to_owned());
+                return;
+            }
             Credentials::Telegram {
                 confirmation_id,
                 code: secret.trim().to_owned(),
@@ -169,12 +199,22 @@ impl Form {
     fn back(&self, a: &App) {
         a.note.set(String::new());
         self.secret.set(String::new());
-        self.second.set(false);
+        if !self.reset_code.get().is_empty() {
+            self.reset_code.set(String::new());
+            self.repeat.set(String::new());
+        } else if self.second.get() {
+            self.second.set(false);
+        } else {
+            self.reset.set(false);
+        }
     }
 }
 pub(crate) fn account_form(d: &App, loaded: bool, cx: &mut Context) -> (View, View, View) {
     let form = Form {
         telegram: cx.state(true),
+        reset: cx.state(false),
+        reset_code: cx.state(String::new()),
+        repeat: cx.state(String::new()),
         second: cx.state(false),
         user: cx.state(String::new()),
         secret: cx.state(String::new()),
@@ -185,16 +225,76 @@ pub(crate) fn account_form(d: &App, loaded: bool, cx: &mut Context) -> (View, Vi
     let input = form.clone();
     let mode = form.telegram.clone();
     let content = morph(
-        move || mode.get(),
-        move |phone, cx| pages(&ui, &input, loaded, phone, cx),
+        {
+            let form = form.clone();
+            move || {
+                (
+                    mode.get(),
+                    form.reset.get(),
+                    !form.reset_code.get().is_empty(),
+                )
+            }
+        },
+        move |(phone, _, setting), cx| {
+            if setting {
+                let form = input.clone();
+                let a = ui.clone();
+                return column()
+                    .w_full()
+                    .px(18.)
+                    .pb(10.)
+                    .gap(10.)
+                    .child(intro("password", "password.reset", "password.hint"))
+                    .child(secret_field(
+                        &ui,
+                        Some(Activity::Login),
+                        "password.new",
+                        input.secret.clone(),
+                        None,
+                    ))
+                    .child(
+                        secret_field(
+                            &ui,
+                            Some(Activity::Login),
+                            "password.confirm",
+                            input.repeat.clone(),
+                            None,
+                        )
+                        .on_event(move |e| {
+                            if matches!(
+                                e.event,
+                                InputEvent::KeyDown {
+                                    key: Key::Enter,
+                                    ..
+                                }
+                            ) {
+                                e.prevent_default();
+                                e.stop_propagation();
+                                form.advance(&a);
+                            }
+                        }),
+                    );
+            }
+            pages(&ui, &input, loaded, phone, cx)
+        },
     );
 
     let show = form.clone();
     let state = form.clone();
     let ui = d.clone();
     let alternative = morph(
-        move || (show.telegram.get(), show.second.get()),
-        move |(phone, second), _| {
+        move || {
+            (
+                show.telegram.get(),
+                show.second.get(),
+                show.reset.get(),
+                !show.reset_code.get().is_empty(),
+            )
+        },
+        move |(phone, second, reset, setting), _| {
+            if setting || (reset && !second) {
+                return div().h(0.);
+            }
             let form = state.clone();
             let a = ui.clone();
             let busy = a.loading.clone();
@@ -208,6 +308,19 @@ pub(crate) fn account_form(d: &App, loaded: bool, cx: &mut Context) -> (View, Vi
                     .disabled_when(move || busy.get().is_some() || disabled.get() > 0)
                     .child(resend_label(time))
                     .on_click(move || form.send_code(&a));
+            }
+            if !phone && second {
+                return action("password.forgot", "password", false)
+                    .w_full()
+                    .disabled_when(move || busy.get().is_some())
+                    .on_click(move || {
+                        form.back(&a);
+                        if normalize_phone(&form.user.get()).is_none() {
+                            form.user.set(String::new());
+                        }
+                        form.reset.set(true);
+                        form.telegram.set(true);
+                    });
             }
             let label = if phone {
                 "login.by_password"
@@ -229,8 +342,9 @@ pub(crate) fn account_form(d: &App, loaded: bool, cx: &mut Context) -> (View, Vi
     let ui = d.clone();
     let back = form.clone();
     let second = form.second.clone();
+    let reset = form.reset.clone();
     let control = morph(
-        move || second.get(),
+        move || second.get() || reset.get(),
         move |visible, _| {
             let a = ui.clone();
             let form = back.clone();
@@ -280,7 +394,11 @@ fn pages(d: &App, form: &Form, loaded: bool, phone: bool, cx: &mut Context) -> V
         }
     });
 
-    let first = intro("account", "account.sign_in", &warning);
+    let first = if form.reset.get() {
+        intro("password", "password.reset", &warning)
+    } else {
+        intro("account", "account.sign_in", &warning)
+    };
     let second = if phone {
         intro("password", "login.code_title", "login.code_hint")
     } else {
