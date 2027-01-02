@@ -104,12 +104,16 @@ def package(target, binary, runtime):
         shutil.copy2(ROOT / "README.md", docs)
         shutil.copy2(binary, binaries / "Feint")
         if mac:
+            import mac_art
+
+            mac_art.render(root, docs)
+            run("iconutil", "-c", "icns", root / "Feint.iconset", "-o", docs / "Feint.icns")
             with (app / "Contents/Info.plist").open("wb") as plist:
                 plistlib.dump(dict(
                     CFBundleIdentifier="cloud.feint.desktop", CFBundleName="Feint",
                     CFBundleExecutable="Feint", CFBundlePackageType="APPL",
                     CFBundleShortVersionString=version, CFBundleVersion=version,
-                    NSHighResolutionCapable=True,
+                    CFBundleIconFile="Feint.icns", NSHighResolutionCapable=True,
                 ), plist)
             for name in ("sing-box", "xray"):
                 run("codesign", "--force", "--sign", "-", engines / name)

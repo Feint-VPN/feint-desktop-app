@@ -20,13 +20,13 @@ pub fn bytes(n: u64) -> String {
 
 impl Desk {
     pub(crate) fn reset_connection(&self) {
-        self.restore_proxy();
         self.ip.port.set(None);
         self.diagnostics.reset();
         self.tail_login.set(None);
         crate::network::tail::clear();
         self.online.set(false);
         self.blocked.set(false);
+        self.active_server.set(None);
         self.stats.set(empty());
     }
     pub(crate) async fn monitor(self: &crate::app::App, epoch: u64) {
@@ -63,7 +63,10 @@ impl Desk {
                 #[cfg(unix)]
                 continue;
             }
-            if let Ok(Reply::Stats(t, totals)) = result {
+            if let Ok(Reply::Stats(t, totals, server)) = result {
+                if self.active_server.get() != server {
+                    self.active_server.set(server);
+                }
                 crate::network::tail::check(self);
                 let (d, u) = totals
                     .map(|(d, u)| (bytes(d), bytes(u)))
@@ -74,6 +77,18 @@ impl Desk {
                     format!("{:02}:{:02}:{:02}", t / 3600, t / 60 % 60, t % 60),
                 ]);
             } else {
+                if let Err("proxy.restore_failed") = result {
+                    self.window.set_visible(true);
+                    self.note.set("proxy.restore_failed".into());
+                    continue;
+                }
+                if let Err("connection.auto_off") = result {
+                    self.reset_connection();
+                    self.log("connection.auto_off");
+                    self.note.set("connection.auto_off".into());
+                    self.window.set_visible(true);
+                    break;
+                }
                 self.log("core.stopped");
                 #[cfg(unix)]
                 if self.settings.borrow().mode == crate::settings::Mode::Vpn
@@ -84,18 +99,7 @@ impl Desk {
                     self.note.set("guard.unavailable".into());
                     break;
                 }
-                if let Err("proxy.restore_failed") = result {
-                    self.reset_connection();
-                    self.window.set_visible(true);
-                    self.note.set("proxy.restore_failed".into());
-                    break;
-                }
                 self.reset_connection();
-                if self.proxy_active.get() {
-                    // The proxy setting needs attention even if we were in the tray.
-                    self.window.set_visible(true);
-                    break;
-                }
                 let local = self.settings.borrow().mode == crate::settings::Mode::Zapret;
                 self.note.set(
                     if local {

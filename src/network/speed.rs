@@ -207,7 +207,10 @@ pub fn watch(app: &App) {
             let port = a.diagnostics.port.get();
             let peer = {
                 let s = a.settings.borrow();
-                if !s.experimental.ping || s.mode == Mode::Zapret {
+                if !s.experimental.ping
+                    || s.mode == Mode::Zapret
+                    || (!a.online.get() && s.selection() != crate::settings::Selection::Manual)
+                {
                     a.diagnostics.ping.set(None);
                     continue;
                 }

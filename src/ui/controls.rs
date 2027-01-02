@@ -131,6 +131,34 @@ pub(crate) fn tool(label: &str, glyph: &str) -> View {
     control.child(symbol)
 }
 
+pub(crate) fn pager(page: Signal<usize>, current: usize, last: usize) -> View {
+    let arrow = |label: &str, glyph: &str, dest: usize| {
+        let target = page.clone();
+        component(|cx| menu_control(cx, base_button()))
+            .size(36., 36.)
+            .rounded(18.)
+            .label(crate::i18n::t(label))
+            .disabled(dest == current)
+            .child(icon(glyph, INK, 17.).pointer_events(false))
+            .on_click(move || {
+                target.set(dest);
+            })
+    };
+    row()
+        .h(42.)
+        .px(3.)
+        .gap(3.)
+        .items_center()
+        .justify_center()
+        .child(arrow(
+            "common.previous_page",
+            "left",
+            current.saturating_sub(1),
+        ))
+        .child(raw_text(format!("{} / {}", current + 1, last + 1), 13., DIM).shrink_0())
+        .child(arrow("common.next_page", "arrow", (current + 1).min(last)))
+}
+
 pub(crate) fn switch_position(cx: &mut Context, signal: Signal<bool>) -> Signal<f32> {
     let target = move || if signal.get() { 1. } else { 0. };
     spring(cx, target(), 15., target)

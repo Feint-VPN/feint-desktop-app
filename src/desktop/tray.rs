@@ -70,7 +70,7 @@ pub fn bind(cx: &mut zgx_desktop::WindowContext, a: &App) {
             notify(owner.hwnd.get(), NIM_DELETE, "");
         }
         OWNER.with(|slot| slot.replace(Weak::new()));
-        owner.restore_proxy();
+        owner.shutdown();
     });
 }
 pub fn attach(hwnd: HWND) {

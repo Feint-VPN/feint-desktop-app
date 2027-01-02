@@ -75,7 +75,6 @@ pub struct Desk {
     #[cfg(windows)]
     pub hwnd: Cell<windows_sys::Win32::Foundation::HWND>,
     pub tray: Cell<bool>,
-    pub proxy_active: Cell<bool>,
     pub window: zgx_desktop::WindowHandle,
     pub viewport: Signal<(f32, f32)>,
     pub incoming: RefCell<Option<String>>,
@@ -95,6 +94,7 @@ pub struct Desk {
     pub blocked: Signal<bool>,
     pub tail_login: Signal<Option<String>>,
     pub ip: connection::ip::Spoiler,
+    pub active_server: Signal<Option<String>>,
     pub stats: Signal<[String; 3]>,
     pub latency: Signal<Vec<(usize, Option<u64>)>>,
     pub logs: Signal<Vec<String>>,
@@ -131,7 +131,6 @@ impl Desk {
             #[cfg(windows)]
             hwnd: Cell::new(std::ptr::null_mut()),
             tray: Cell::new(false),
-            proxy_active: Cell::new(false),
             window: cx.window.clone(),
             viewport: cx.viewport.clone(),
             domains: crate::routing::Tokens::new(cx, initial.0.domains),
@@ -156,6 +155,7 @@ impl Desk {
             blocked: cx.ui.signal(false),
             tail_login: cx.ui.signal(None),
             ip: connection::ip::Spoiler::new(cx),
+            active_server: cx.ui.signal(None),
             stats: cx.ui.signal(connection::empty()),
             note: crate::ui::notice::Notice::new(cx, loaded.as_ref().err().copied()),
             latency: cx.ui.signal(Vec::new()),

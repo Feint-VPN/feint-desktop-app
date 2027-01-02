@@ -123,6 +123,9 @@ VMess over WebSocket and TLS, and Shadowsocks. Choose **Manual** to add a
 Trojan TLS or Hysteria2 server by hand.
 
 - Open the profile menu above the server list to switch profiles, rename one or enable automatic updates.
+- **Auto · this profile** compares up to eight servers, starting with your selection and favorites. **Auto · all profiles** tests the selected server in each saved profile, including different providers. Feint uses sing-box URLTest every minute, with a 60 ms tolerance. Pick a server or profile manually to leave Auto. VPN Kill Switch pins one server and suspends Auto.
+- Tunnel DNS uses Cloudflare over HTTPS, with Quad9 over the tunnel as a backup. Feint resolves server addresses before the VPN starts.
+- With Kill Switch off, Feint checks the tunnel through gstatic and, on failure, Cloudflare. Three consecutive failed rounds disconnect the tunnel and restore any system proxy managed by Feint. **Subsequent traffic can go directly over your regular connection.** If both test sites are blocked, this can happen even when some sites still work. Apps pointed at a manual SOCKS proxy keep their own settings.
 - Open **⋯** beside a server to rename it, add it to favorites or export a link or QR code. Both exports contain access credentials. Keep them private.
 
 ## 🛰 Routing

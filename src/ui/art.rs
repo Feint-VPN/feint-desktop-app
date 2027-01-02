@@ -42,7 +42,55 @@ fn vector(xml: &str) -> View {
     )
 }
 
+// Render embedded glyphs as RGBA on macOS, independently of the GPU SVG
+// path. Keep a single high-resolution copy across sizes and hover states.
+#[cfg(any(test, target_os = "macos"))]
+fn bitmap(id: &str, color: u32) -> Option<Arc<zgx::image::ImageData>> {
+    use resvg::{tiny_skia, usvg};
+    type Cache = std::collections::HashMap<(String, u32), Arc<zgx::image::ImageData>>;
+    thread_local! { static ICONS:std::cell::RefCell<Cache> = Default::default(); }
+    let key = (id.to_owned(), color);
+    if let Some(icon) = ICONS.with(|all| all.borrow().get(&key).cloned()) {
+        return Some(icon);
+    }
+    let tree = usvg::Tree::from_str(
+        &artwork(id, color),
+        &usvg::Options::default(),
+        &usvg::Resolvers::default(),
+    )
+    .ok()?;
+    let mut map = tiny_skia::Pixmap::new(96, 96)?;
+    // Match optical size across the 24 pt glyphs without changing button layout.
+    // The animated route marker follows the original viewBox coordinates.
+    let bounds = tree.root().abs_stroke_bounding_box()?;
+    let scale = if id == "route" {
+        96. / tree.size().width()
+    } else {
+        (88. / bounds.width().max(bounds.height())).min(5.)
+    };
+    let transform = tiny_skia::Transform::from_row(
+        scale,
+        0.,
+        0.,
+        scale,
+        48. - (bounds.x() + bounds.width() * 0.5) * scale,
+        48. - (bounds.y() + bounds.height() * 0.5) * scale,
+    );
+    resvg::render(&tree, transform, &mut map.as_mut());
+    let icon = Arc::new(zgx::image::ImageData::new_premultiplied(96, 96, map.take()).ok()?);
+    ICONS.with(|all| {
+        let mut cache = all.borrow_mut();
+        if cache.len() < 128 {
+            cache.insert(key, icon.clone());
+        }
+    });
+    Some(icon)
+}
 pub fn icon(id: &str, color: u32, size: f32) -> View {
+    #[cfg(target_os = "macos")]
+    if let Some(pixels) = bitmap(id, color) {
+        return image("", pixels).size(size, size).shrink_0();
+    }
     vector(&artwork(id, color)).size(size, size).shrink_0()
 }
 
@@ -119,6 +167,17 @@ fn all_rounded_icons_parse_in_light_and_dark_controls() {
     for &id in GLYPHS.iter().chain(["favorite"].iter()) {
         for color in [0x111111, 0xffffff] {
             let svg = artwork(id, color);
+            let pixels = bitmap(id, color).unwrap();
+            let mut extent = 0;
+            for (i, pixel) in pixels.pixels().chunks_exact(4).enumerate() {
+                if pixel[3] > 0 {
+                    let x = i % 96;
+                    let y = i / 96;
+                    assert!((1..95).contains(&x) && (1..95).contains(&y), "clipped {id}");
+                    extent = extent.max(x.max(y));
+                }
+            }
+            assert!(extent >= 80, "undersized {id}: {extent}");
             assert!(!svg.contains("currentColor"));
             assert!(SvgData::new(svg.as_bytes()).is_ok(), "{id}");
         }

@@ -38,8 +38,13 @@ impl Bridge {
         } else {
             "direct"
         };
+        // DNS must take the same secure path even for split-routed apps.
+        let position = rules
+            .iter()
+            .position(|v| v["action"] == "hijack-dns")
+            .ok_or(ERROR)?;
         rules.insert(
-            0,
+            position + 1,
             json!({"inbound":["selected"],"action":"route","outbound":target}),
         );
         Ok(Self {
@@ -73,12 +78,15 @@ impl Bridge {
         let mut rules = vec![
             json!({"process_path":["/Applications/Feint.app/Contents/Helpers/sing-box","/Applications/Feint.app/Contents/Helpers/xray","/Library/PrivilegedHelperTools/cloud.feint.sing-box"],"action":"route","outbound":"direct"}),
         ];
+        // An implicit TUN DNS address would be intercepted in this helper,
+        // which has no encrypted upstreams. Forward to the user's DNS policy.
+        rules.push(json!({"port":53,"action":"route","outbound":"bridge"}));
         if !self.apps.is_empty() {
             rules.push(json!({"process_name":self.apps,"action":"route","outbound":"selected"}));
         }
         Ok(json!({
             "log":{"disabled":true},
-            "inbounds":[{"type":"tun","address":["172.29.155.1/30","fdfe:dcba:9876::1/126"],"auto_route":true,"strict_route":true,"mtu":1400,"stack":"mixed"}],
+            "inbounds":[{"type":"tun","address":["172.29.155.1/30","fdfe:dcba:9876::1/126"],"auto_route":true,"dns_address":["172.29.155.2","fdfe:dcba:9876::2"],"strict_route":true,"mtu":1400,"stack":"mixed"}],
             "outbounds":[outbound(self.normal,"bridge"),outbound(self.selected,"selected"),{"type":"direct","tag":"direct"}],
             "route":{"auto_detect_interface":true,"rules":rules,"final":"bridge"}
         }))

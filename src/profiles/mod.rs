@@ -106,6 +106,8 @@ pub fn picker(a: &App) -> View {
         let menu = Flyout::new(cx);
         let actions = menu.clone();
         let state = desk.loading.clone();
+        let selection = cfg.selection();
+        use crate::settings::Selection;
         let trigger = hit()
             .label(crate::i18n::t("profiles.title"))
             .veil()
@@ -122,7 +124,15 @@ pub fn picker(a: &App) -> View {
             })
             .px(10.)
             .gap(6.)
-            .child(icon("folder", INK, 17.))
+            .child(icon(
+                if selection == Selection::Manual {
+                    "folder"
+                } else {
+                    "layers"
+                },
+                INK,
+                17.,
+            ))
             .child(
                 raw_text(cfg.profile.name(), 14., INK)
                     .font_weight(600)
@@ -137,18 +147,77 @@ pub fn picker(a: &App) -> View {
         let list = morph(
             move || page_no.get(),
             move |n, _| {
-                const SIZE: usize = 5;
+                const SIZE: usize = 4;
                 let cfg = d.settings.borrow();
                 let last = cfg.profiles().count().saturating_sub(1) / SIZE;
+                let divider = || {
+                    row()
+                        .px(11.)
+                        .py(3.)
+                        .child(div().grow().h(1.).bg(rgba(0x00000012)))
+                };
                 let mut rows = column().w_full().gap(2.);
+                if cfg.mode != crate::settings::Mode::Zapret
+                    && (!cfg.others.is_empty() || cfg.profile.routes.len() > 1)
+                {
+                    for (kind, key, hint, enabled) in [
+                        (
+                            Selection::Servers,
+                            "servers.automatic",
+                            "servers.auto_hint",
+                            cfg.profile.routes.len() > 1,
+                        ),
+                        (
+                            Selection::Profiles,
+                            "profiles.automatic",
+                            "profiles.auto_hint",
+                            !cfg.others.is_empty(),
+                        ),
+                    ] {
+                        if !enabled {
+                            continue;
+                        }
+                        let pick = d.clone();
+                        let select = actions.clone();
+                        rows = rows.child(
+                            choice(&crate::i18n::t(key))
+                                .pressed_when(move || selection == kind)
+                                .child(mark(selection == kind))
+                                .h(52.)
+                                .rounded(RADIUS)
+                                .child(
+                                    column()
+                                        .grow()
+                                        .w(0.)
+                                        .pointer_events(false)
+                                        .child(title(key, 14.).truncate())
+                                        .child(caption(hint, 12., DIM).truncate()),
+                                )
+                                .on_click(move || {
+                                    let a = pick.clone();
+                                    select.choose(move || {
+                                        if a.settings.borrow().mode == crate::settings::Mode::Vpn
+                                            && a.settings.borrow().kill_switch
+                                        {
+                                            a.note.set("servers.auto_guard".into());
+                                        } else if selection != kind {
+                                            a.save(|s| s.selection = kind);
+                                        }
+                                    });
+                                }),
+                        );
+                    }
+                    rows = rows.child(divider());
+                }
                 for (i, p) in cfg.profiles().enumerate().skip(n * SIZE).take(SIZE) {
                     let pick = d.clone();
                     let select = actions.clone();
                     let label = p.name();
+                    let selected = i == 0 && selection == Selection::Manual;
                     rows = rows.child(
                         choice(&label)
-                            .pressed_when(move || i == 0)
-                            .child(mark(i == 0))
+                            .pressed_when(move || selected)
+                            .child(mark(selected))
                             .child(
                                 raw_text(label, 14., INK)
                                     .font_weight(600)
@@ -158,12 +227,23 @@ pub fn picker(a: &App) -> View {
                                     .pointer_events(false),
                             )
                             .child(
-                                caption(p.routes.len().to_string(), 12., DIM).pointer_events(false),
+                                row()
+                                    .items_center()
+                                    .gap(5.)
+                                    .pointer_events(false)
+                                    .child(icon("server", DIM, 14.))
+                                    .child(raw_text(p.routes.len().to_string(), 12., DIM)),
                             )
                             .on_click(move || {
                                 let a = pick.clone();
                                 select.choose(move || {
-                                    if i != 0 && a.save(|s| s.select_profile(i)) {
+                                    if (i != 0
+                                        || a.settings.borrow().selection != Selection::Manual)
+                                        && a.save(|s| {
+                                            s.selection = Selection::Manual;
+                                            s.select_profile(i)
+                                        })
+                                    {
                                         a.reset_list();
                                     }
                                 });
@@ -171,36 +251,9 @@ pub fn picker(a: &App) -> View {
                     );
                 }
                 if last > 0 {
-                    let prev = page.clone();
-                    let next = page.clone();
-                    rows = rows.child(
-                        row()
-                            .w_full()
-                            .gap(6.)
-                            .child(
-                                choice(&crate::i18n::t("common.back"))
-                                    .w(0.)
-                                    .grow()
-                                    .disabled(n == 0)
-                                    .child(icon("left", INK, 16.))
-                                    .on_click(move || {
-                                        prev.set(n.saturating_sub(1));
-                                    }),
-                            )
-                            .child(
-                                choice(&crate::i18n::t("common.next"))
-                                    .w(0.)
-                                    .grow()
-                                    .disabled(n >= last)
-                                    .child(caption(format!("{} / {}", n + 1, last + 1), 13., INK))
-                                    .child(icon("arrow", INK, 16.))
-                                    .on_click(move || {
-                                        next.set(n + 1);
-                                    }),
-                            ),
-                    );
+                    rows = rows.child(pager(page.clone(), n, last).w_full());
                 }
-                rows
+                rows.child(divider())
             },
         );
         let owner = desk.clone();
@@ -213,7 +266,7 @@ pub fn picker(a: &App) -> View {
                 owner.open(Sheet::Profile(0))
             }))
             .child(menu.command("profiles.add", "plus", move || add.open(Sheet::Import)));
-        menu.render(cx, &desk, "profiles.title", trigger, 258., content)
+        menu.render(cx, &desk, "profiles.title", trigger, 272., content)
     })
 }
 

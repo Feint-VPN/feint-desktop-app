@@ -67,6 +67,11 @@ jobs:
         if: runner.os != 'Windows'
         shell: bash
         run: |
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            python3 -m venv "$RUNNER_TEMP/feint-packaging"
+            source "$RUNNER_TEMP/feint-packaging/bin/activate"
+            python3 -m pip install -r scripts/requirements-macos.txt
+          fi
           python3 scripts/package.py
           FEINT_FILTER_FIXTURES="$RUNNER_TEMP" cargo test --release --locked -- --include-ignored --test-threads=1
       - name: Verify Linux installers and firewall syntax in a fresh network namespace
@@ -84,11 +89,33 @@ jobs:
       - name: Verify macOS installers and parse filter rules without applying them
         if: runner.os == 'macOS'
         run: |
-          pkgutil --payload-files dist/Feint-macOS-*.pkg > "$RUNNER_TEMP/pkg.files"
-          for path in Applications/Feint.app/Contents/MacOS/Feint Library/PrivilegedHelperTools/cloud.feint.{tunnel,sing-box}; do
-            grep -F "$path" "$RUNNER_TEMP/pkg.files"
+          pkgutil --expand-full dist/Feint-macOS-*.pkg "$RUNNER_TEMP/feint-product"
+          cd "$RUNNER_TEMP/feint-product"
+          for lang in en ru es de; do
+            for name in welcome.html conclusion.html Feint.png; do
+              test -s "Resources/$lang.lproj/$name"
+            done
           done
+          test -s Resources/RippleLight.png
+          test -s Resources/RippleDark.png
+          cd FeintCore.pkg/Payload
+          for path in Applications/Feint.app/Contents/MacOS/Feint Library/PrivilegedHelperTools/cloud.feint.{tunnel,sing-box}; do
+            test -x "$path"
+          done
+          app=Applications/Feint.app/Contents
+          test "$(plutil -extract CFBundleIconFile raw "$app/Info.plist")" = Feint.icns
+          iconutil -c iconset "$app/Resources/Feint.icns" -o "$RUNNER_TEMP/verified.iconset"
+          xcrun swift "$GITHUB_WORKSPACE/scripts/check-mac-art.swift" "$RUNNER_TEMP/verified.iconset" "$app/Resources"
+          cd "$GITHUB_WORKSPACE"
           hdiutil verify dist/Feint-macOS-*.dmg
+          mount="$RUNNER_TEMP/feint-image"
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount" dist/Feint-macOS-*.dmg
+          trap 'hdiutil detach "$mount"' EXIT
+          test -s "$mount/.DS_Store"
+          test -s "$mount/.background.tiff"
+          test -s "$mount/.VolumeIcon.icns"
+          test "$(readlink "$mount/Applications")" = /Applications
+          codesign --verify --deep --strict "$mount/Feint.app"
           for family in v4 v6; do
             /sbin/pfctl -n -f "$RUNNER_TEMP/feint-$family.pf"
           done

@@ -158,22 +158,48 @@ pub(crate) fn view(a: &App) -> View {
 
             let mut list = column().gap(6.).grow();
             if count == 0 {
-                list = list.child(
-                    caption(
-                        if favorites && q.is_empty() {
-                            "servers.no_favorites"
-                        } else {
-                            "common.no_results"
-                        },
-                        15.,
-                        DIM,
-                    )
-                    .py(10.),
-                )
+                let reset = d.clone();
+                let empty = p.routes.is_empty();
+                let (glyph, message) = if empty {
+                    ("server", "servers.none_selected")
+                } else if favorites && q.is_empty() {
+                    ("star", "servers.no_favorites")
+                } else {
+                    ("search", "common.no_results")
+                };
+                return column()
+                    .grow()
+                    .w_full()
+                    .items_center()
+                    .justify_center()
+                    .gap(12.)
+                    .child(icon(glyph, DIM, 28.))
+                    .child(title(message, 15.))
+                    .child(
+                        action(
+                            if empty {
+                                "profiles.add"
+                            } else {
+                                "servers.clear_filters"
+                            },
+                            "",
+                            false,
+                        )
+                        .on_click(move || {
+                            if empty {
+                                reset.open(Sheet::Import);
+                            } else {
+                                reset.search.set(String::new());
+                                reset.favorites.set(false);
+                                reset.page.set(0);
+                            }
+                        }),
+                    );
             }
             for i in indices {
                 let r = &p.routes[i];
-                let checked = i == p.selected;
+                let checked = i == p.selected
+                    && d.settings.borrow().selection() == crate::settings::Selection::Manual;
                 let name = r.name().to_owned();
                 let latency = d.latency.clone();
                 let current = d.diagnostics.ping.clone();
@@ -185,13 +211,44 @@ pub(crate) fn view(a: &App) -> View {
                 if r.favorite {
                     label = label.child(icon("favorite", INK, 13.));
                 }
-                label = label.child(
-                    raw_text(name, 15., INK)
-                        .font_weight(600)
-                        .w(0.)
-                        .grow()
-                        .truncate(),
+                // Keep numbered locations distinguishable even when the name is clipped.
+                let (prefix, number) = name
+                    .rsplit_once(' ')
+                    .filter(|(_, suffix)| {
+                        !suffix.is_empty()
+                            && suffix.len() <= 6
+                            && suffix.bytes().all(|c| c.is_ascii_digit())
+                    })
+                    .unwrap_or((&name, ""));
+                label = label.child(raw_text(prefix, 15., INK).font_weight(600).truncate());
+                if !number.is_empty() {
+                    label = label.child(raw_text(number, 15., INK).font_weight(600).shrink_0());
+                }
+                let ping = changing(
+                    move || {
+                        if checked && let Some(ms) = current.get() {
+                            return crate::network::speed::delay(ms);
+                        }
+                        latency.with(|v| match v.iter().find(|(idx, _)| *idx == i) {
+                            Some((_, Some(ms))) => crate::network::speed::delay(*ms),
+                            Some((_, None)) => crate::i18n::t("servers.no_response"),
+                            None => String::new(),
+                        })
+                    },
+                    12.,
+                    DIM,
                 );
+                let core = if r.xray() { "Xray" } else { "sing-box" };
+                let metadata = row()
+                    .items_center()
+                    .gap(GAP)
+                    .child(
+                        raw_text(format!("{}  ·  {core}", r.protocol), 12., DIM)
+                            .grow()
+                            .w(0.)
+                            .truncate(),
+                    )
+                    .child(ping.shrink_0());
                 let tap = hit()
                     .w_full()
                     .h(60.)
@@ -203,39 +260,28 @@ pub(crate) fn view(a: &App) -> View {
                     .hover(|s| s.bg(rgba(0xfffffffa)))
                     .active(|s| s.bg(rgba(0xffffffaa)))
                     .child(mark(checked))
-                    .child(
-                        column().grow().w(0.).gap(1.).child(label).child(
-                            caption(
-                                format!(
-                                    "{}  ·  {}",
-                                    r.protocol,
-                                    if r.xray() { "Xray" } else { "sing-box" }
-                                ),
-                                12.,
-                                DIM,
-                            )
-                            .truncate(),
-                        ),
-                    )
-                    .child(crate::ui::motion::counter(
-                        move || {
-                            if checked && let Some(ms) = current.get() {
-                                return crate::network::speed::delay(ms);
-                            }
-                            latency.with(|v| match v.iter().find(|(idx, _)| *idx == i) {
-                                Some((_, Some(ms))) => crate::network::speed::delay(*ms),
-                                Some((_, None)) => crate::i18n::t("servers.no_response"),
-                                None => String::new(),
-                            })
-                        },
-                        12.,
-                        DIM,
-                    ))
+                    .child(column().grow().w(0.).gap(1.).child(label).child(metadata))
                     .on_click(move || {
-                        if a.save(|s| s.profile.selected = i) {
+                        if a.save(|s| {
+                            s.selection = crate::settings::Selection::Manual;
+                            s.profile.selected = i
+                        }) {
                             a.goto(Scene::Overview)
                         }
                     });
+                let tap = if name.chars().count() > 18 {
+                    tap.tooltip(
+                        column()
+                            .max_w(274.)
+                            .rounded(16.)
+                            .px(13.)
+                            .py(7.)
+                            .bg(rgb(INK))
+                            .child(raw_text(name, 13., 0xffffff)),
+                    )
+                } else {
+                    tap
+                };
                 let menu = actions(&d, i, r.favorite, p.urls.is_empty(), !r.source.is_empty());
                 list = list.child(
                     overlay().w_full().h(60.).child(tap).child(
@@ -253,15 +299,16 @@ pub(crate) fn view(a: &App) -> View {
     );
     let batch_app = a.clone();
     let batch_state = a.tests.clone();
-    let pager = a.clone();
+    let progress = a.tests.clone();
+    let filters = a.clone();
     let view = a.clone();
     let pages = morph(
         move || {
-            let q = pager.search.get();
-            let requested = pager.page.get();
-            let favorites = pager.favorites.get();
+            let q = filters.search.get();
+            let requested = filters.page.get();
+            let favorites = filters.favorites.get();
             let (count, _) = visible(
-                &pager.settings.borrow().profile.routes,
+                &filters.settings.borrow().profile.routes,
                 &q,
                 requested,
                 favorites,
@@ -270,63 +317,52 @@ pub(crate) fn view(a: &App) -> View {
             (requested.min(last), last)
         },
         move |(page, last), _| {
-            let prev = view.page.clone();
-            let next = view.page.clone();
             if last == 0 {
                 div().size(0., 42.)
             } else {
                 row()
-                    .gap(6.)
-                    .items_center()
-                    .child(
-                        tool("common.previous_page", "left")
-                            .disabled(page == 0)
-                            .on_click(move || {
-                                prev.set(page.saturating_sub(1));
-                            }),
-                    )
-                    .child(caption(format!("{} / {}", page + 1, last + 1), 13., DIM))
-                    .child(
-                        tool("common.next_page", "arrow")
-                            .disabled(page == last)
-                            .on_click(move || {
-                                next.set(page + 1);
-                            }),
-                    )
+                    .pl(6.)
+                    .child(pager(view.page.clone(), page, last).veil().rounded(21.))
             }
         },
     );
     let controls = row()
-        .gap(6.)
         .items_center()
         .child(
             hit()
-                .w(160.)
+                .grow()
+                .w(0.)
                 .h(42.)
                 .veil()
+                .label(crate::i18n::t("servers.test_all"))
                 .child(morph(
-                    move || batch_state.get(),
-                    |state, _| {
-                        let name = state.map_or_else(
-                            || "servers.test_all".to_string(),
-                            |(n, total)| format!("{n} / {total}"),
-                        );
-                        row()
-                            .items_center()
-                            .gap(8.)
-                            .pointer_events(false)
-                            .child(icon(
-                                if state.is_some() { "close" } else { "pulse" },
-                                INK,
-                                17.,
-                            ))
-                            .child(caption(name, 14., INK))
+                    move || batch_state.get().map(|(_, total)| total),
+                    move |total, _| {
+                        let label = row().items_center().gap(GAP).pointer_events(false);
+                        if let Some(total) = total {
+                            let count = progress.clone();
+                            label
+                                .child(icon("close", INK, 17.))
+                                .child(crate::ui::motion::counter(
+                                    move || {
+                                        count
+                                            .get()
+                                            .map_or_else(String::new, |(done, _)| done.to_string())
+                                    },
+                                    14.,
+                                    INK,
+                                ))
+                                .child(raw_text(format!("/ {total}"), 14., INK))
+                        } else {
+                            label
+                                .child(icon("pulse", INK, 17.))
+                                .child(caption("servers.test_all", 14., INK).truncate())
+                        }
                     },
                 ))
                 .disabled(a.settings.borrow().profile.routes.is_empty())
                 .on_click(move || batch_app.measure()),
         )
-        .child(space())
         .child(pages);
     column()
         .grow()

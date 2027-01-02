@@ -186,7 +186,6 @@ fn busy(a: &App) -> bool {
     a.online.get()
         || a.blocked.get()
         || a.busy.get().is_some()
-        || a.proxy_active.get()
         || a.loading.get().is_some()
         || a.updating.get().is_some()
         || a.tests.get().is_some()

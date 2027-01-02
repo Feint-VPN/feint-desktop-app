@@ -69,6 +69,8 @@ fn mac_bridge_restricts_guarded_sessions() {
     )
     .unwrap();
     let helper = bridge.config().unwrap();
+    assert_eq!(helper["inbounds"][0]["dns_address"][0], "172.29.155.2");
+    assert_eq!(helper["route"]["rules"][1]["outbound"], "bridge");
     assert!(
         helper["route"]["rules"]
             .as_array()
@@ -150,6 +152,14 @@ fn configurations() {
         rules: Rules::parse(false, "example.com", "firefox.exe").unwrap(),
         ..Default::default()
     };
+    let mut auto = s.clone();
+    auto.selection = crate::settings::Selection::Servers;
+    auto.profile.routes.push(auto.profile.routes[1].clone());
+    let grouped = config(&auto.session(), false).unwrap();
+    check("sing-box", &["check", "-c", "stdin"], &grouped.sing);
+    let x = grouped.xray.unwrap();
+    assert_eq!(x["inbounds"].as_array().unwrap().len(), 2);
+    check("xray", &["run", "-test", "-config", "stdin:"], &x);
     let mut browser = s.clone();
     browser.tail_key.clear();
     browser.browser_tail = true;
@@ -392,4 +402,195 @@ fn proxy_address_reaches_session_and_listener() {
     assert!(config(&cfg, false).is_err());
     let probe = config(&cfg, true).unwrap();
     assert_eq!(probe.sing["inbounds"][0]["listen"], "127.0.0.1");
+}
+
+#[test]
+#[ignore = "isolated sing-box and loopback DNS fixtures"]
+fn dns_fallback() {
+    use std::net::UdpSocket;
+    let bind = || {
+        let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        socket
+    };
+    let primary = bind();
+    let secondary = bind();
+    let mut client = bind();
+    let port = free_port().unwrap();
+    let mut policy = dns();
+    for upstream in &policy["servers"].as_array().unwrap()[1..] {
+        assert_eq!(upstream["detour"], "vpn");
+        assert_eq!(upstream["type"], "https");
+    }
+    policy["servers"] = json!([
+        {"type":"udp","tag":"secure","server":"127.0.0.1","server_port":primary.local_addr().unwrap().port()},
+        {"type":"udp","tag":"backup","server":"127.0.0.1","server_port":secondary.local_addr().unwrap().port()}
+    ]);
+    policy["rules"][0]["timeout"] = json!("300ms");
+    let cfg = json!({
+        "dns":policy,
+        "inbounds":[{"type":"direct","listen":"127.0.0.1","listen_port":port,"network":"udp"}],
+        "route":{"default_domain_resolver":"secure","rules":[{"network":"udp","action":"hijack-dns"}]}
+    });
+    let job = Job::new().unwrap();
+    let mut child = job
+        .launch("sing-box", &["run", "-c", "stdin"], &cfg)
+        .unwrap();
+    let reply = |socket: &UdpSocket, rcode: u8| {
+        let mut buf = [0; 512];
+        let (n, peer) = socket.recv_from(&mut buf).unwrap();
+        buf[2] = 0x81;
+        buf[3] = 0x80 | rcode;
+        socket.send_to(&buf[..n], peer).unwrap();
+    };
+    let mut query =
+        *b"\x00\x01\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00\x01a\x04test\x00\x00\x01\x00\x01";
+    let mut buf = [0; 512];
+    // Wait for the loopback socket without needing any external host.
+    primary
+        .set_read_timeout(Some(Duration::from_millis(100)))
+        .unwrap();
+    for n in 0..50 {
+        assert!(child.alive());
+        client.send_to(&query, ("127.0.0.1", port)).unwrap();
+        if primary.peek_from(&mut buf).is_ok() {
+            break;
+        }
+        client = bind(); // Discard any queued ICMP port-unreachable from early startup.
+        assert!(n < 49, "DNS listener did not start");
+    }
+    primary
+        .set_read_timeout(Some(Duration::from_secs(3)))
+        .unwrap();
+    for (i, code) in [Some(3), Some(2), None, Some(0)].into_iter().enumerate() {
+        if i != 0 {
+            query[13] = b'a' + i as u8;
+            client.send_to(&query, ("127.0.0.1", port)).unwrap();
+        }
+        if let Some(rcode) = code {
+            reply(&primary, rcode)
+        } else {
+            primary.recv_from(&mut buf).unwrap();
+        }
+        if matches!(code, None | Some(2)) {
+            reply(&secondary, 0);
+        }
+        client.recv_from(&mut buf).unwrap();
+        assert_eq!(buf[3] & 15, if code == Some(3) { 3 } else { 0 });
+        assert_eq!(buf[13], query[13]);
+    }
+    secondary.set_nonblocking(true).unwrap();
+    assert!(secondary.recv_from(&mut buf).is_err());
+}
+
+#[test]
+fn automatic_keeps_manual_choice_and_restricts_guard() {
+    use crate::settings::Selection;
+    let mut s = Settings {
+        profile: Profile::parse(&fixture()).unwrap(),
+        others: vec![Profile::parse("hy2://fixture@example.org:443#Other").unwrap()],
+        selection: Selection::Servers,
+        ..Default::default()
+    };
+    s.profile.selected = 2;
+    s.profile.routes[3].favorite = true;
+    let auto = s.session();
+    assert_eq!(auto.profile.routes[0].protocol, "Trojan");
+    assert_eq!(auto.profile.routes[1].protocol, "VMess");
+    let group = config(&auto, false).unwrap();
+    assert_eq!(group.sing["outbounds"][0]["type"], "urltest");
+    assert_eq!(
+        group.sing["outbounds"][0]["outbounds"]
+            .as_array()
+            .unwrap()
+            .len(),
+        5
+    );
+    assert_eq!(group.sing["route"]["final"], "vpn");
+    s.selection = Selection::Profiles;
+    s.others[0].alias = "Backup".into();
+    let across = s.session();
+    assert_eq!(across.profile.routes.len(), 2);
+    assert_eq!(across.profile.routes[1].name(), "Backup · Other");
+    assert_eq!(s.others[0].current().unwrap().name(), "Other");
+    s.kill_switch = true;
+    let guarded = s.session();
+    assert_eq!(guarded.selection(), Selection::Manual);
+    assert_eq!(guarded.profile.routes.len(), 1);
+    assert_eq!(guarded.profile.routes[0].protocol, "Trojan");
+    assert!(protected(&guarded, false));
+    assert_ne!(
+        config(&guarded, false).unwrap().sing["outbounds"][0]["type"],
+        "urltest"
+    );
+    assert_eq!(s.profile.selected, 2);
+    s.kill_switch = false;
+    s.selection = Selection::Servers;
+    s.profile.routes.resize(2048, s.profile.routes[0].clone());
+    assert_eq!(s.session().profile.routes.len(), 8);
+}
+
+#[test]
+#[ignore = "local sing-box with a loopback URLTest target"]
+fn auto_skips_unreachable_peer() {
+    let target = TcpListener::bind("127.0.0.1:0").unwrap();
+    target.set_nonblocking(true).unwrap();
+    let mut s = Settings {
+        profile: Profile::parse(&fixture()).unwrap(),
+        mode: Mode::Proxy,
+        selection: crate::settings::Selection::Servers,
+        ..Default::default()
+    };
+    s.desktop.system_proxy = false;
+    s.desktop.address.set_port(free_port().unwrap());
+    s.profile.routes.truncate(2);
+    let dead = free_port().unwrap();
+    s.profile.routes[0].outbound =
+        json!({"type":"socks","server":"127.0.0.1","server_port":dead,"version":"5"});
+    s.profile.routes[1].protocol = "fixture".into();
+    s.profile.routes[1].outbound = json!({"type":"direct"});
+    let mut cfg = config(&s.session(), false).unwrap();
+    cfg.sing["outbounds"][0]["url"] =
+        json!(format!("http://{}/ping", target.local_addr().unwrap()));
+    let job = Job::new().unwrap();
+    let mut core = job
+        .launch("sing-box", &["run", "-c", "stdin"], &cfg.sing)
+        .unwrap();
+    let http = Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_millis(300))
+        .build()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        assert!(
+            core.alive() && Instant::now() < deadline,
+            "no healthy selection"
+        );
+        if let Ok((mut stream, _)) = target.accept() {
+            stream.set_nonblocking(false).unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(1)))
+                .unwrap();
+            let mut buf = [0; 512];
+            let n = stream.read(&mut buf).unwrap();
+            assert!(buf[..n].starts_with(b"HEAD /ping "));
+            thread::sleep(Duration::from_millis(10));
+            stream
+                .write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n")
+                .unwrap();
+        }
+        let response = http
+            .get(format!("http://127.0.0.1:{}/proxies/vpn", cfg.api))
+            .bearer_auth(&cfg.secret)
+            .send();
+        if let Ok(data) = response.and_then(|r| r.json::<Value>())
+            && data["now"] == "peer-1"
+        {
+            break;
+        }
+        thread::sleep(Duration::from_millis(60));
+    }
 }

@@ -33,6 +33,7 @@ const ORBIT: f32 = 310.;
 pub(crate) fn view(a: &App, cx: &mut Context) -> View {
     let cfg = a.settings.borrow();
     let route = cfg.profile.current();
+    let automatic = cfg.selection() != crate::settings::Selection::Manual;
     let mode = cfg.mode;
     let local = mode == Mode::Zapret;
     let ready = local || route.is_some();
@@ -162,6 +163,7 @@ pub(crate) fn view(a: &App, cx: &mut Context) -> View {
                 .bg(rgba(0xffffffbb))
                 .child(
                     if !local
+                        && !automatic
                         && let Some(flag) =
                             route.and_then(|r| crate::locations::flags::flag(r, 28.))
                     {
@@ -202,14 +204,41 @@ pub(crate) fn view(a: &App, cx: &mut Context) -> View {
             .grow()
             .gap(2.)
             .child(
-                if route.is_some() && !local {
+                if automatic && route.is_some() {
+                    let active = a.active_server.clone();
+                    let key = if cfg.selection() == crate::settings::Selection::Profiles {
+                        "profiles.automatic"
+                    } else {
+                        "servers.automatic"
+                    };
+                    column()
+                        .w_full()
+                        .child(title(key, 16.).truncate())
+                        .child(morph(
+                            move || active.get(),
+                            |name, _| {
+                                raw_text(
+                                    name.unwrap_or_else(|| {
+                                        crate::i18n::t("servers.best_available")
+                                    }),
+                                    13.,
+                                    DIM,
+                                )
+                                .truncate()
+                            },
+                        ))
+                } else if route.is_some() && !local {
                     raw_text(name, 16., INK).font_weight(600)
                 } else {
                     title(name, 16.)
                 }
                 .truncate(),
             )
-            .child(caption(sub, 13., DIM).truncate()),
+            .child(if automatic && route.is_some() {
+                div().h(0.)
+            } else {
+                caption(sub, 13., DIM).truncate()
+            }),
     );
     if !local && ready {
         let ping = a.diagnostics.ping.clone();
@@ -219,10 +248,13 @@ pub(crate) fn view(a: &App, cx: &mut Context) -> View {
             move || {
                 ping.get()
                     .or_else(|| {
+                        if automatic {
+                            return None;
+                        }
                         checked.with(|v| v.iter().find(|(i, _)| *i == index).and_then(|p| p.1))
                     })
                     .map(crate::network::speed::delay)
-                    .unwrap_or_else(|| "—".into())
+                    .unwrap_or_default()
             },
             13.,
             DIM,

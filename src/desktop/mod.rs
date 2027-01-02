@@ -165,36 +165,7 @@ impl Desk {
             self.toggle_connection();
         }
     }
-    pub fn restore_proxy(&self) {
-        #[cfg(windows)]
-        if self.proxy_active.get() {
-            match proxy::recover() {
-                Ok(()) => self.proxy_active.set(false),
-                Err(message) => {
-                    self.note.set(message.into());
-                }
-            }
-        }
-    }
-    pub(crate) fn activate_proxy(&self) -> crate::profiles::feed::Result<()> {
-        #[cfg(windows)]
-        let cfg = self.settings.borrow();
-        #[cfg(windows)]
-        if cfg.mode == Mode::Proxy && cfg.desktop.system_proxy {
-            proxy::enable(cfg.desktop.address)?;
-            self.proxy_active.set(true);
-        }
-        Ok(())
-    }
     pub async fn connected(self: &App, epoch: u64) {
-        if let Err(e) = self.activate_proxy() {
-            let _ = self.request(Command::Stop).await;
-            self.reset_connection();
-            self.busy.set(None);
-            self.note.set(e.into());
-            tray::show(self);
-            return;
-        }
         self.busy.set(None);
         self.log(match self.settings.borrow().mode {
             Mode::Vpn => "connection.vpn_started",
@@ -204,19 +175,15 @@ impl Desk {
         self.monitor(epoch).await;
     }
     pub async fn stop_session(self: &App, epoch: u64) -> bool {
-        self.restore_proxy();
-        // Keep the listener alive if Windows still relies on it.
-        if !self.proxy_active.get() {
-            match self.request(Command::Stop).await {
-                Ok(Reply::Stopped) => {
-                    self.log("connection.disconnected");
-                    self.reset_connection();
-                    self.busy.set(None);
-                    return true;
-                }
-                Err(message) => self.note.set(message.into()),
-                _ => self.note.set("connection.stop_failed".into()),
-            };
+        match self.request(Command::Stop).await {
+            Ok(Reply::Stopped) => {
+                self.log("connection.disconnected");
+                self.reset_connection();
+                self.busy.set(None);
+                return true;
+            }
+            Err(message) => self.note.set(message.into()),
+            _ => self.note.set("connection.stop_failed".into()),
         }
         self.busy.set(None);
         tray::show(self);

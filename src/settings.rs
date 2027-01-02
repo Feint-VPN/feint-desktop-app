@@ -37,6 +37,14 @@ impl Mode {
         })
     }
 }
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub enum Selection {
+    #[default]
+    Manual,
+    Servers,
+    Profiles,
+}
+
 #[derive(Default, Serialize, Deserialize, Clone)]
 pub struct Settings {
     #[serde(skip)]
@@ -47,6 +55,8 @@ pub struct Settings {
     pub locale: crate::i18n::Locale,
     #[serde(default)]
     pub desktop: crate::desktop::Preferences,
+    #[serde(default)]
+    pub selection: Selection,
     pub profile: Profile,
     #[serde(default)]
     pub others: Vec<Profile>,
@@ -141,7 +151,42 @@ impl Settings {
             _ => Err(STORAGE),
         }
     }
-    // The engine needs only the selected outbound, never the other subscriptions.
+    // Automatic modes are explicit. Never expand a guarded session to multiple peers.
+    pub fn selection(&self) -> Selection {
+        if self.mode == Mode::Zapret || (self.mode == Mode::Vpn && self.kill_switch) {
+            Selection::Manual
+        } else {
+            self.selection
+        }
+    }
+
+    pub fn candidates(&self) -> Vec<&crate::profiles::feed::Route> {
+        let p = &self.profile;
+        match self.selection() {
+            Selection::Manual => p.current().into_iter().collect(),
+            Selection::Profiles => self
+                .profiles()
+                .filter_map(Profile::current)
+                .take(24)
+                .collect(),
+            Selection::Servers => {
+                let others = |favorite| {
+                    p.routes
+                        .iter()
+                        .enumerate()
+                        .filter(move |(i, r)| *i != p.selected && r.favorite == favorite)
+                        .map(|(_, r)| r)
+                };
+                p.current()
+                    .into_iter()
+                    .chain(others(true))
+                    .chain(others(false))
+                    .take(8)
+                    .collect()
+            }
+        }
+    }
+
     pub fn session(&self) -> Self {
         if self.mode == Mode::Zapret {
             return Self {
@@ -150,11 +195,25 @@ impl Settings {
                 ..Default::default()
             };
         }
+        let mut routes: Vec<_> = self.candidates().into_iter().cloned().collect();
+        if self.selection() == Selection::Profiles {
+            // Display the profile and server together, without changing stored aliases.
+            for (route, p) in routes
+                .iter_mut()
+                .zip(self.profiles().filter(|p| p.current().is_some()))
+            {
+                let profile = p.name();
+                if profile != route.name() {
+                    route.alias = format!("{profile} · {}", route.name());
+                }
+            }
+        }
         Self {
             profile: Profile {
-                routes: self.profile.current().cloned().into_iter().collect(),
+                routes,
                 ..Default::default()
             },
+            selection: self.selection(),
             mode: self.mode,
             kill_switch: self.mode == Mode::Vpn && self.kill_switch,
             desktop: self.desktop,

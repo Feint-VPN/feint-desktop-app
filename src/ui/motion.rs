@@ -77,18 +77,25 @@ pub(crate) fn timer(stats: Signal<[String; 3]>) -> View {
 }
 
 pub(crate) fn counter(read: impl Fn() -> String + 'static, size: f32, color: u32) -> View {
-    let read = std::rc::Rc::new(read);
-    let mut line = row().items_center();
-    for slot in (0..12).rev() {
-        let source = read.clone();
-        line = line.child(morph(
-            move || source().chars().rev().nth(slot),
-            move |ch, _| match ch {
-                None => div().size(0., 0.),
-                Some(' ') => div().size(3., 1.),
-                Some(c) => caption(c.to_string(), size, color),
-            },
-        ));
-    }
-    line
+    component(move |cx| {
+        // Compute and format each reading once, then animate only changed digits.
+        let text = cx.state(read());
+        let next = text.clone();
+        cx.retain(cx.runtime().effect(move || {
+            next.set(read());
+        }));
+        let mut line = row().items_center();
+        for slot in (0..12).rev() {
+            let source = text.clone();
+            line = line.child(morph(
+                move || source.with(|s| s.chars().rev().nth(slot)),
+                move |ch, _| match ch {
+                    None => div().size(0., 0.),
+                    Some(' ') => div().size(3., 1.),
+                    Some(c) => raw_text(c.to_string(), size, color),
+                },
+            ));
+        }
+        line
+    })
 }

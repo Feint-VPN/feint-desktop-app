@@ -1,7 +1,7 @@
 use super::Event;
 use muda::{ContextMenu, Menu, MenuEvent, MenuItem};
 use objc2::MainThreadMarker;
-use objc2_app_kit::{NSMenu, NSStatusBar};
+use objc2_app_kit::{NSImage, NSMenu, NSStatusBar};
 use objc2_foundation::NSString;
 use std::sync::mpsc::SyncSender;
 pub(super) fn start(a: &crate::app::App, tx: SyncSender<Event>) {
@@ -18,7 +18,13 @@ pub(super) fn start(a: &crate::app::App, tx: SyncSender<Event>) {
     let Some(button) = status.button(mtm) else {
         return;
     };
-    button.setTitle(&NSString::from_str("Feint"));
+    if let Some(icon) = NSImage::imageNamed(&NSString::from_str("FeintStatusTemplate")) {
+        icon.setTemplate(true);
+        button.setImage(Some(&icon));
+        button.setToolTip(Some(&NSString::from_str("Feint")));
+    } else {
+        button.setTitle(&NSString::from_str("Feint"));
+    }
     // SAFETY: muda owns this NSMenu for the lifetime of the task on the AppKit thread.
     let native = unsafe { menu.ns_menu().cast::<NSMenu>().as_ref() };
     if native.is_none() {

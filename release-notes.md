@@ -1,19 +1,19 @@
-## Your Feint account
+## Automatic server selection
 
-Click your avatar to open the redesigned account page. Each section now has a short description, and the pause and sign-out controls stay in reach on smaller windows.
+Open the profile menu above the server list. **Auto · this profile** compares up to eight servers, starting with your selection and favorites. **Auto · all profiles** compares the selected server in each profile. Pick a server manually to leave Auto. VPN Kill Switch keeps one server pinned.
 
-- **Traffic** shows usage by day, week or month. Pick a day to see usage by server.
-- **Top up balance** creates an invoice for a bank card or YooMoney wallet. Pay in your browser and return to Feint to check the payment.
-- **Sessions** and **Devices** let you review sign-ins and sign out other devices.
-- **Invitations** shows your code and how many people have joined.
-- **Forgot password?** lets you reset your password with a Telegram code.
+## Connection recovery
 
-Some account features require the updated Feint API.
+- Feint resolves server addresses before the VPN starts. Tunnel DNS now has a fallback resolver.
+- **With Kill Switch off**, three consecutive failed connection checks disconnect the tunnel and restore the system proxy settings Feint manages. **Traffic can then go directly over your regular connection.** This can also happen if both check sites are blocked. Apps configured to use a manual SOCKS proxy keep their own settings.
+
+## Desktop improvements
+
+- Server numbers stay visible in long names. You can clear search and favorites filters from an empty list.
+- macOS gets larger control icons, new Finder and menu bar artwork, a redesigned DMG and localized installer pages.
 
 ## Install or update
 
-If you use v0.1.1-preview.1, open **Settings → App updates**. For a fresh install, choose the Windows x64 MSI, Linux x64 DEB or RPM, or the macOS PKG for Apple silicon or Intel. See the [installation guide](https://github.com/Feint-VPN/feint-desktop-app/blob/v0.1.2-preview.1/README.md#-install).
+Open **Settings → App updates**, or follow the [installation guide](https://github.com/Feint-VPN/feint-desktop-app/blob/v0.1.3-preview.1/README.md#-install). On macOS, use the PKG for VPN mode or the DMG for Proxy. Choose arm64 for Apple silicon or x64 for Intel.
 
-VPN and Kill Switch on Linux and macOS are experimental. On macOS, use the PKG for VPN mode. Filtering needs a dedicated PF anchor and may leave existing connections open.
-
-Windows and macOS installers are unsigned. macOS apps are ad hoc signed and not notarized. SHA256SUMS covers all 11 packages.
+VPN and Kill Switch on Linux and macOS are experimental. On macOS, filtering requires a dedicated PF anchor and may leave existing connections open. Windows and macOS installers are unsigned. The macOS app is ad hoc signed and not notarized. SHA256SUMS covers all 11 packages.

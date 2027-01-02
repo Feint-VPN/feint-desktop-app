@@ -78,7 +78,50 @@ Description: Feint VPN and proxy client
             dist / "Feint-Linux-x64.deb")
 
 
+def installer_pages(work: Path, version: str) -> Path:
+    resources = work / "Resources"
+    for language, welcome, finish, detail, start in [
+        ("es", "Instalar Feint", "Feint está listo", "Se instalarán Feint en Aplicaciones y dos componentes de red para la VPN. macOS solicitará permisos de administrador.", "Abre Feint en Aplicaciones. Inicia sesión o importa una suscripción, elige un servidor y conéctate."),
+        ("de", "Feint installieren", "Feint ist bereit", "Feint wird im Ordner Programme installiert. Für die zwei VPN-Hilfsprogramme benötigt macOS Administratorrechte.", "Öffne Feint im Ordner Programme. Melde dich an oder importiere ein Abo und wähle einen Server aus."),
+        ("en", "Install Feint", "Feint is ready", "Installs Feint in Applications and two network helpers for VPN mode. macOS will ask for administrator permission.", "Open Feint from Applications. Sign in or import a subscription, then choose a server and connect."),
+        ("ru", "Установка Feint", "Feint установлен", "Установщик добавит Feint в «Программы» и установит два компонента для VPN. macOS запросит права администратора.", "Откройте Feint из папки «Программы». Войдите в аккаунт или импортируйте подписку, выберите сервер и подключитесь."),
+    ]:
+        folder = resources / (language + ".lproj")
+        folder.mkdir(parents=True)
+        shutil.copyfile(work / "Feint.iconset/icon_128x128@2x.png", folder / "Feint.png")
+        for file, heading, body in [("welcome", welcome, detail), ("conclusion", finish, start)]:
+            (folder / (file + ".html")).write_text(f"""<!doctype html>
+<html lang="{language}"><meta charset="UTF-8">
+<meta name="color-scheme" content="light dark">
+<style>
+body {{font: 14px/1.45 -apple-system, Helvetica, sans-serif; margin: 14px 18px; color: #181818}}
+img {{display: block; margin-left: -5px}}
+h1 {{font-size: 23px; letter-spacing: -0.5px; margin: 12px 0 4px}}
+p {{margin: 0 0 14px}}
+small {{color: #616161; font-size: 12px}}
+@media (prefers-color-scheme: dark) {{body {{color: #f5f5f5}} small {{color: #c4c4c4}}}}
+</style><body><img alt="" src="Feint.png" width="80" height="80">
+<h1>{heading}</h1><p>{body}</p><small>Feint {version}</small></body></html>
+""", encoding="utf-8")
+    distribution = work / "Distribution.xml"
+    distribution.write_text(f"""<installer-gui-script minSpecVersion="2">
+<title>Feint {version}</title>
+<options customize="never" require-scripts="false"/>
+<domains enable_localSystem="true" enable_anywhere="false" enable_currentUserHome="false"/>
+<background file="RippleLight.png" mime-type="image/png" scaling="none" alignment="bottomleft"/>
+<background-darkAqua file="RippleDark.png" mime-type="image/png" scaling="none" alignment="bottomleft"/>
+<welcome file="welcome.html"/>
+<conclusion file="conclusion.html"/>
+<choices-outline><line choice="feint"/></choices-outline>
+<choice id="feint" visible="false"><pkg-ref id="cloud.feint.desktop"/></choice>
+<pkg-ref id="cloud.feint.desktop" version="{version}">FeintCore.pkg</pkg-ref>
+</installer-gui-script>""", encoding="utf-8")
+    return distribution
+
+
 def macos(app: Path, work: Path, dist: Path, version: str, cpu: str):
+    from dmgbuild import build_dmg
+
     root = work / "mac-root"
     helpers = root / "Library/PrivilegedHelperTools"
     helpers.mkdir(parents=True)
@@ -92,10 +135,18 @@ def macos(app: Path, work: Path, dist: Path, version: str, cpu: str):
         run("codesign", "--verify", "--strict", binary)
     run("pkgbuild", "--root", root, "--ownership", "recommended", "--install-location", "/",
         "--identifier", "cloud.feint.desktop", "--version", version,
+        work / "FeintCore.pkg")
+    run("productbuild", "--distribution", installer_pages(work, version),
+        "--resources", work / "Resources", "--package-path", work,
         dist / f"Feint-macOS-{cpu}.pkg")
-    image = work / "image"
-    image.mkdir()
-    run("ditto", app, image / "Feint.app")
-    (image / "Applications").symlink_to("/Applications")
-    run("hdiutil", "create", "-ov", "-volname", "Feint", "-srcfolder", image,
-        "-format", "UDZO", dist / f"Feint-macOS-{cpu}.dmg")
+    build_dmg(str(dist / f"Feint-macOS-{cpu}.dmg"), "Feint", settings={
+        "format": "UDZO",
+        "files": [str(app)],
+        "symlinks": {"Applications": "/Applications"},
+        "icon": str(app / "Contents/Resources/Feint.icns"),
+        "background": str(work / "Finder.png"),
+        "window_rect": ((120, 120), (560, 320)),
+        "icon_locations": {"Feint.app": (145, 155), "Applications": (415, 155)},
+        "icon_size": 112,
+        "text_size": 14,
+    })

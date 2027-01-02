@@ -12,8 +12,12 @@ pub(super) fn changed(old: &Settings, new: &Settings) -> bool {
     if old.mode == Mode::Zapret {
         return old.zapret != new.zapret;
     }
-    if old.profile.current().map(|r| (&r.protocol, &r.outbound))
-        != new.profile.current().map(|r| (&r.protocol, &r.outbound))
+    if old.selection() != new.selection()
+        || !old
+            .candidates()
+            .into_iter()
+            .map(|r| &r.outbound)
+            .eq(new.candidates().into_iter().map(|r| &r.outbound))
     {
         return true;
     }
@@ -56,10 +60,6 @@ impl Desk {
         else {
             return Err("core.failed");
         };
-        if let Err(e) = self.activate_proxy() {
-            let _ = self.request(Command::Stop).await;
-            return Err(e);
-        }
         self.ip.port.set(ip);
         self.diagnostics.port.set(speed);
         Ok(())
@@ -72,10 +72,7 @@ impl Desk {
         app.diagnostics.cancel();
         app.log("reload.running");
         app.tasks.clone().spawn(async move {
-            app.restore_proxy();
-            if app.proxy_active.get()
-                || !matches!(app.request(Command::Stop).await, Ok(Reply::Stopped))
-            {
+            if !matches!(app.request(Command::Stop).await, Ok(Reply::Stopped)) {
                 app.rollback(previous);
                 app.busy.set(None);
                 app.note.set("reload.stop_failed".into());

@@ -6,7 +6,7 @@ use reqwest::blocking::Client;
 use serde_json::{Value, json};
 use std::{
     io::{Read, Write},
-    net::{TcpListener, TcpStream, ToSocketAddrs},
+    net::{TcpListener, TcpStream},
     path::PathBuf,
     process::{Child, Command, Stdio},
     thread,
@@ -69,11 +69,36 @@ pub(super) fn free_port() -> Result<u16> {
         .map(|a| a.port())
         .map_err(|_| FAIL)
 }
+#[path = "peers.rs"]
+mod peers;
 fn protected(s: &Settings, probe: bool) -> bool {
     !probe && s.mode == Mode::Vpn && s.kill_switch
 }
+// A valid negative answer is authoritative. Only transport failures, timeouts
+// or DNS errors go to the secondary resolver. Both use the tunnel.
+fn dns() -> Value {
+    json!({
+        "servers":[
+            {"type":"local","tag":"system"},
+            {"type":"https","tag":"secure","server":"1.1.1.1",
+             "tls":{"server_name":"cloudflare-dns.com"},"detour":"vpn"},
+            {"type":"https","tag":"backup","server":"9.9.9.9",
+             "tls":{"server_name":"dns.quad9.net"},"detour":"vpn"}
+        ],
+        "rules":[
+            {"action":"evaluate","server":"secure","timeout":"2s"},
+            {"match_response":true,"response_rcode":"NOERROR","action":"respond"},
+            {"match_response":true,"response_rcode":"NXDOMAIN","action":"respond"}
+        ],
+        "timeout":"3s","final":"backup","reverse_mapping":true
+    })
+}
 fn config(s: &Settings, probe: bool) -> Result<Config> {
-    let route = s.profile.current().ok_or("profiles.add_first")?;
+    let routes = if !probe && s.selection() != crate::settings::Selection::Manual {
+        &s.profile.routes[..]
+    } else {
+        std::slice::from_ref(s.profile.current().ok_or("profiles.add_first")?)
+    };
     let port = if probe || s.mode == Mode::Vpn {
         free_port()?
     } else {
@@ -89,19 +114,7 @@ fn config(s: &Settings, probe: bool) -> Result<Config> {
     };
     let api = free_port()?;
     let secret = uuid::Uuid::new_v4().simple().to_string();
-    let mut xray = None;
-    let mut out = route.outbound.clone();
-    if route.xray() {
-        let bridge = free_port()?;
-        let key = uuid::Uuid::new_v4().simple().to_string();
-        xray = Some(
-            json!({"log":{"loglevel":if probe{"none"}else{"info"}},"inbounds":[{"listen":"127.0.0.1","port":bridge,
-            "protocol":"socks","settings":{"auth":"password","accounts":[{"user":"feint","pass":key}],"udp":true,"ip":"127.0.0.1"}}],
-            "outbounds":[out]}),
-        );
-        out = json!({"type":"socks","tag":"vpn","server":"127.0.0.1","server_port":bridge,
-            "username":"feint","password":key,"version":"5"});
-    }
+    let (outbounds, xray) = peers::outbounds(routes, probe)?;
     let mut inbounds = vec![];
     if s.mode == Mode::Proxy || probe {
         inbounds.push(json!({"type":"mixed","tag":"local","listen":listen,"listen_port":port}));
@@ -144,6 +157,7 @@ fn config(s: &Settings, probe: bool) -> Result<Config> {
             rules.push(json!({"process_path":[core("xray")],"action":"route","outbound":"direct"}));
         }
     }
+    rules.push(json!({"port":53,"action":"hijack-dns"}));
     rules.push(json!({"action":"sniff","timeout":"300ms"}));
     rules.push(json!({"protocol":"dns","action":"hijack-dns"}));
     let mut sets = Vec::new();
@@ -175,7 +189,7 @@ fn config(s: &Settings, probe: bool) -> Result<Config> {
             let imported = json!({"rule_set":tags,"action":"route","outbound":target});
             if s.mode == Mode::Proxy {
                 rules.push(imported.clone());
-                rules.push(json!({"inbound":["local"],"action":"resolve","server":"secure"}));
+                rules.push(json!({"inbound":["local"],"action":"resolve"}));
             }
             rules.push(imported);
         }
@@ -187,9 +201,8 @@ fn config(s: &Settings, probe: bool) -> Result<Config> {
     };
     let sing = json!({
         "log":{"disabled":probe,"level":"info","timestamp":false},
-        "inbounds":inbounds,"endpoints":endpoints,"outbounds":[out,{"type":"direct","tag":"direct"}],
-        "dns":{"servers":[{"type":"local","tag":"system"},{"type":"https","tag":"secure","server":"1.1.1.1","detour":"vpn"}],
-            "final":"secure","reverse_mapping":true},
+        "inbounds":inbounds,"endpoints":endpoints,"outbounds":outbounds,
+        "dns":dns(),
         "route":{"rule_set":sets,"auto_detect_interface":true,"default_domain_resolver":"system","rules":rules,"final":end},
         "experimental":{"clash_api":{"external_controller":format!("127.0.0.1:{api}"),"secret":secret}}
     });
@@ -327,8 +340,10 @@ impl Drop for Job {
         }
     }
 }
+#[path = "watchdog.rs"]
+mod watchdog;
 pub struct Session {
-    #[cfg(unix)]
+    watch: Option<watchdog::Watch>,
     pub managed_proxy: bool,
     pub ip_port: Option<u16>,
     pub speed_port: Option<u16>,
@@ -347,6 +362,9 @@ pub struct Session {
     token: String,
     http: Client,
     pub since: Instant,
+    choices: Vec<String>,
+    active: Option<String>,
+    next_check: Instant,
 }
 impl Session {
     pub fn start(settings: &Settings, probe: bool) -> Result<Self> {
@@ -361,17 +379,22 @@ impl Session {
         if !probe {
             crate::network::tail::clear();
         }
+        let mut prepared;
+        let settings = if !probe && settings.selection() != crate::settings::Selection::Manual {
+            prepared = settings.clone();
+            peers::pin_candidates(&mut prepared.profile.routes)?;
+            &prepared
+        } else {
+            settings
+        };
         let mut cfg = config(settings, probe)?;
         let protect = protected(settings, probe);
         let mut peer = None;
-        if cfg.xray.is_some() || protect {
-            // Pin the same IP in the engine and firewall before the tunnel takes over DNS.
+        if settings.selection() == crate::settings::Selection::Manual
+            && (cfg.xray.is_some() || protect || (!probe && settings.mode == Mode::Vpn))
+        {
             let r = settings.profile.current().ok_or(FAIL)?;
-            let addr = (r.host.as_str(), r.port)
-                .to_socket_addrs()
-                .ok()
-                .and_then(|mut a| a.next())
-                .ok_or("server.resolve_failed")?;
+            let addr = peers::resolve(r).ok_or("server.resolve_failed")?;
             if let Some(x) = cfg.xray.as_mut() {
                 x["outbounds"][0]["settings"]["address"] = json!(addr.ip().to_string());
             } else {
@@ -406,11 +429,11 @@ impl Session {
             children.push(job.launch("sing-box", &["run", "-c", "stdin"], &cfg.sing)?);
         }
         let session = Self {
+            watch: None,
             #[cfg(test)]
             port: cfg.port,
             #[cfg(windows)]
             guard: None,
-            #[cfg(unix)]
             managed_proxy: !probe && settings.mode == Mode::Proxy && settings.desktop.system_proxy,
             ip_port: cfg.ip_port,
             speed_port: cfg.speed_port,
@@ -428,6 +451,18 @@ impl Session {
                 .timeout(Duration::from_millis(650))
                 .build()
                 .map_err(|_| FAIL)?,
+            choices: if settings.selection() != crate::settings::Selection::Manual {
+                settings
+                    .profile
+                    .routes
+                    .iter()
+                    .map(|r| r.name().to_owned())
+                    .collect()
+            } else {
+                vec![]
+            },
+            active: None,
+            next_check: Instant::now(),
             since: Instant::now(),
         };
         let mut session = session;
@@ -465,6 +500,9 @@ impl Session {
                 if let Some(spec) = bridge {
                     session.tunnel = Some(super::mac::Tunnel::launch(spec)?);
                 }
+                if !probe && !protect {
+                    session.watch = Some(watchdog::Watch::start(&session)?);
+                }
                 return Ok(session);
             }
         }
@@ -487,6 +525,12 @@ impl Session {
         drop(self.job.take());
         true
     }
+    // Called even if the UI thread is stalled. A guarded tunnel has no
+    // fail-open watchdog and keeps the existing platform-specific policy.
+    pub fn lost(&mut self) -> bool {
+        self.watch.as_ref().is_some_and(|watch| watch.failed())
+            || (self.watch.is_some() && !self.alive())
+    }
     pub fn alive(&mut self) -> bool {
         #[cfg(unix)]
         if self.tunnel.as_mut().is_some_and(|t| !t.alive()) {
@@ -501,6 +545,29 @@ impl Session {
             return false;
         }
         self.children.iter_mut().all(ManagedChild::alive)
+    }
+    pub fn active_server(&mut self) -> Option<String> {
+        if self.choices.len() == 1 {
+            return self.choices.first().cloned();
+        }
+        if self.choices.is_empty() || Instant::now() < self.next_check {
+            return self.active.clone();
+        }
+        self.next_check = Instant::now() + Duration::from_secs(5);
+        if let Ok(res) = self
+            .http
+            .get(format!("{}/proxies/vpn", self.url))
+            .bearer_auth(&self.token)
+            .send()
+            && let Ok(data) = serde_json::from_reader::<_, Value>(res.take(64 * 1024))
+            && let Some(n) = data["now"]
+                .as_str()
+                .and_then(|v| v.strip_prefix("peer-"))
+                .and_then(|v| v.parse::<usize>().ok())
+        {
+            self.active = self.choices.get(n).cloned();
+        }
+        self.active.clone()
     }
     pub fn totals(&self) -> Option<(u64, u64)> {
         #[derive(serde::Deserialize)]
