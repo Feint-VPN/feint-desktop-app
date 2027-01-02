@@ -1,4 +1,5 @@
 """Create system packages from the same directory as the portable archive."""
+import base64
 import os
 import shutil
 import subprocess
@@ -80,6 +81,9 @@ Description: Feint VPN and proxy client
 
 def installer_pages(work: Path, version: str) -> Path:
     resources = work / "Resources"
+    # productbuild drops sibling PNG files referenced only by localized HTML.
+    mark = work / "Feint.iconset/icon_128x128@2x.png"
+    icon = base64.b64encode(mark.read_bytes()).decode("ascii")
     for language, welcome, finish, detail, start in [
         ("es", "Instalar Feint", "Feint está listo", "Se instalarán Feint en Aplicaciones y dos componentes de red para la VPN. macOS solicitará permisos de administrador.", "Abre Feint en Aplicaciones. Inicia sesión o importa una suscripción, elige un servidor y conéctate."),
         ("de", "Feint installieren", "Feint ist bereit", "Feint wird im Ordner Programme installiert. Für die zwei VPN-Hilfsprogramme benötigt macOS Administratorrechte.", "Öffne Feint im Ordner Programme. Melde dich an oder importiere ein Abo und wähle einen Server aus."),
@@ -88,7 +92,6 @@ def installer_pages(work: Path, version: str) -> Path:
     ]:
         folder = resources / (language + ".lproj")
         folder.mkdir(parents=True)
-        shutil.copyfile(work / "Feint.iconset/icon_128x128@2x.png", folder / "Feint.png")
         for file, heading, body in [("welcome", welcome, detail), ("conclusion", finish, start)]:
             (folder / (file + ".html")).write_text(f"""<!doctype html>
 <html lang="{language}"><meta charset="UTF-8">
@@ -100,7 +103,7 @@ h1 {{font-size: 23px; letter-spacing: -0.5px; margin: 12px 0 4px}}
 p {{margin: 0 0 14px}}
 small {{color: #616161; font-size: 12px}}
 @media (prefers-color-scheme: dark) {{body {{color: #f5f5f5}} small {{color: #c4c4c4}}}}
-</style><body><img alt="" src="Feint.png" width="80" height="80">
+</style><body><img alt="" src="data:image/png;base64,{icon}" width="80" height="80">
 <h1>{heading}</h1><p>{body}</p><small>Feint {version}</small></body></html>
 """, encoding="utf-8")
     distribution = work / "Distribution.xml"

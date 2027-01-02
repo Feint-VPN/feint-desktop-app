@@ -2,12 +2,18 @@
 set -exuo pipefail
 pkgutil --expand-full dist/Feint-macOS-*.pkg "$RUNNER_TEMP/feint-product"
 cd "$RUNNER_TEMP/feint-product"
-find Resources -type f | sort
-for lang in en ru es de; do
-  for name in welcome.html conclusion.html Feint.png; do
-    test -s "Resources/$lang.lproj/$name"
-  done
-done
+python3 - <<'PY'
+import base64
+import re
+from pathlib import Path
+
+for lang in ("en", "ru", "es", "de"):
+    for name in ("welcome.html", "conclusion.html"):
+        page = Path("Resources", lang + ".lproj", name)
+        image = re.search(r'data:image/png;base64,([^"]+)', page.read_text(encoding="utf-8"))
+        if not image or not base64.b64decode(image[1], validate=True).startswith(b"\x89PNG\r\n\x1a\n"):
+            raise SystemExit(f"Missing or invalid Feint icon in {page}")
+PY
 test -s Resources/RippleLight.png
 test -s Resources/RippleDark.png
 cd FeintCore.pkg/Payload
