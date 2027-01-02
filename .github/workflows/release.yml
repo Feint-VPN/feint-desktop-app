@@ -2,6 +2,11 @@ name: Desktop release
 
 on:
   workflow_dispatch:
+    inputs:
+      macos_smoke:
+        description: Check macOS packaging with a minimal executable only
+        type: boolean
+        default: false
   push:
     tags: ['v*']
 
@@ -13,7 +18,36 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  macos-smoke:
+    if: inputs.macos_smoke
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Exercise the macOS packaging tools without publishing
+        run: |
+          python3 -m venv "$RUNNER_TEMP/packaging"
+          source "$RUNNER_TEMP/packaging/bin/activate"
+          python3 -m pip install -r scripts/requirements-macos.txt
+          mkdir -p "$RUNNER_TEMP/bin"
+          cd "$RUNNER_TEMP/bin"
+          echo 'int main(void) { return 0; }' | clang -x c - -o Feint
+          cp Feint sing-box
+          cp Feint xray
+          touch LICENSE.sing-box LICENSE.xray
+          cd "$GITHUB_WORKSPACE"
+          PYTHONPATH=scripts python3 - <<'PY'
+          import os, package
+          from pathlib import Path
+          folder = Path(os.environ["RUNNER_TEMP"]) / "bin"
+          package.package(("darwin", "arm64"), folder / "Feint", folder)
+          PY
+          bash scripts/verify-macos.sh
+
   build:
+    if: ${{ !inputs.macos_smoke }}
     name: Build ${{ matrix.name }}
     strategy:
       fail-fast: false
@@ -89,33 +123,7 @@ jobs:
       - name: Verify macOS installers and parse filter rules without applying them
         if: runner.os == 'macOS'
         run: |
-          pkgutil --expand-full dist/Feint-macOS-*.pkg "$RUNNER_TEMP/feint-product"
-          cd "$RUNNER_TEMP/feint-product"
-          for lang in en ru es de; do
-            for name in welcome.html conclusion.html Feint.png; do
-              test -s "Resources/$lang.lproj/$name"
-            done
-          done
-          test -s Resources/RippleLight.png
-          test -s Resources/RippleDark.png
-          cd FeintCore.pkg/Payload
-          for path in Applications/Feint.app/Contents/MacOS/Feint Library/PrivilegedHelperTools/cloud.feint.{tunnel,sing-box}; do
-            test -x "$path"
-          done
-          app=Applications/Feint.app/Contents
-          test "$(plutil -extract CFBundleIconFile raw "$app/Info.plist")" = Feint.icns
-          iconutil -c iconset "$app/Resources/Feint.icns" -o "$RUNNER_TEMP/verified.iconset"
-          xcrun swift "$GITHUB_WORKSPACE/scripts/check-mac-art.swift" "$RUNNER_TEMP/verified.iconset" "$app/Resources"
-          cd "$GITHUB_WORKSPACE"
-          hdiutil verify dist/Feint-macOS-*.dmg
-          mount="$RUNNER_TEMP/feint-image"
-          hdiutil attach -readonly -nobrowse -mountpoint "$mount" dist/Feint-macOS-*.dmg
-          trap 'hdiutil detach "$mount"' EXIT
-          test -s "$mount/.DS_Store"
-          test -s "$mount/.background.tiff"
-          test -s "$mount/.VolumeIcon.icns"
-          test "$(readlink "$mount/Applications")" = /Applications
-          codesign --verify --deep --strict "$mount/Feint.app"
+          bash scripts/verify-macos.sh
           for family in v4 v6; do
             /sbin/pfctl -n -f "$RUNNER_TEMP/feint-$family.pf"
           done
