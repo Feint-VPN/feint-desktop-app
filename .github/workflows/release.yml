@@ -20,7 +20,7 @@ concurrency:
 jobs:
   macos-smoke:
     if: inputs.macos_smoke
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -39,10 +39,10 @@ jobs:
           touch LICENSE.sing-box LICENSE.xray
           cd "$GITHUB_WORKSPACE"
           PYTHONPATH=scripts python3 - <<'PY'
-          import os, package
+          import os, package, platform
           from pathlib import Path
           folder = Path(os.environ["RUNNER_TEMP"]) / "bin"
-          package.package(("darwin", "arm64"), folder / "Feint", folder)
+          package.package(("darwin", platform.machine()), folder / "Feint", folder)
           PY
           bash scripts/verify-macos.sh
 

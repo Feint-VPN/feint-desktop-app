@@ -14,6 +14,6 @@ Open the profile menu above the server list. **Auto · this profile** compares u
 
 ## Install or update
 
-Open **Settings → App updates**, or follow the [installation guide](https://github.com/Feint-VPN/feint-desktop-app/blob/v0.1.3-preview.1/README.md#-install). On macOS, use the PKG for VPN mode or the DMG for Proxy. Choose arm64 for Apple silicon or x64 for Intel.
+Open **Settings → App updates**, or follow the [installation guide](https://github.com/Feint-VPN/feint-desktop-app/blob/v0.1.3-preview.2/README.md#-install). On macOS, use the PKG for VPN mode or the DMG for Proxy. Choose arm64 for Apple silicon or x64 for Intel.
 
 VPN and Kill Switch on Linux and macOS are experimental. On macOS, filtering requires a dedicated PF anchor and may leave existing connections open. Windows and macOS installers are unsigned. The macOS app is ad hoc signed and not notarized. SHA256SUMS covers all 11 packages.
